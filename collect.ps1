@@ -52,6 +52,8 @@ param(
     [string]$Probe = '',
     [switch]$Follow,
     [switch]$WatchLater,
+    [switch]$Dms,
+    [int]$DmsLimit = 30,
     [switch]$FavCheck,
     [switch]$IncludeAllFollows,
     [int]$Port = 9223,
@@ -91,6 +93,7 @@ $DirCover   = Join-Path $DataRoot (Get-DirName $Cfg 'Cover' 'covers')
 $ProfileDir = Join-Path $DataRoot (Get-DirName $Cfg 'Profile' 'profile')
 $LogDir     = Join-Path $DataRoot (Get-DirName $Cfg 'Log' 'logs')
 $DirFollow  = Join-Path $DataRoot (Get-DirName $Cfg 'Follow' 'follows')
+$DirDms     = Join-Path $DataRoot (Get-DirName $Cfg 'Dms' 'dms')
 $StateFile  = Join-Path $DirHistory 'state.json'
 $EdgeExe    = if ($Cfg -and $Cfg.BrowserExe) { [string]$Cfg.BrowserExe } else { 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' }
 $HomeUrl    = 'https://www.bilibili.com/'
@@ -117,7 +120,7 @@ if ($Cfg -and $Cfg.Text) {
     }
 }
 
-foreach ($d in @($DirHistory, $DirFav, $DirCover, $ProfileDir, $LogDir, $DirFollow)) {
+foreach ($d in @($DirHistory, $DirFav, $DirCover, $ProfileDir, $LogDir, $DirFollow, $DirDms)) {
     if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 }
 
@@ -1070,6 +1073,58 @@ try {
         Write-Host $raw
         Write-Log ('probe: ' + $Probe + ' -> ' + $raw)
         Stop-Browser -Port $Port -Proc $browser
+        exit 0
+    }
+
+    if ($Dms) {
+        # Own-account DM export. Local only: the text also contains the other
+        # party's words, so it is excluded from backups and sharing payloads.
+        $surl = 'https://api.vc.bilibili.com/session_svr/v1/session_svr/get_sessions?session_type=1&group_fold=1&unfollow_fold=0&sort_rule=2&build=0&mobi_app=web'
+        $sEnv = (Invoke-JsRetry -Port $Port -Expression ($JsProbe.Replace('__URL__', $surl).Replace('__LIMIT__', '4000000')) -TimeoutMs 90000) | ConvertFrom-Json
+        $sj = $sEnv.body | ConvertFrom-Json
+        if ($sj.code -ne 0) { Write-Log ("dm sessions failed: " + $sj.code) 'ERROR'; Stop-Browser -Port $Port -Proc $browser; exit 4 }
+        $sessions = @($sj.data.session_list)
+        $now = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        $sbS = New-Object System.Text.StringBuilder
+        $msgDir = Join-Path $DirDms 'messages'
+        if (-not (Test-Path $msgDir)) { New-Item -ItemType Directory -Force -Path $msgDir | Out-Null }
+        $taken = 0
+        foreach ($s in $sessions) {
+            if ($taken -ge $DmsLimit) { break }
+            $taken++
+            $talker = [int64]$s.talker_id
+            $last = $s.last_msg
+            $row = [pscustomobject]@{
+                talker_id = $talker
+                unread = [int]$s.unread_count
+                last_ts = $(if ($last) { [int64]$last.timestamp } else { 0 })
+                last_from_me = $(if ($last) { ([int64]$last.sender_uid -eq [int64]$st.mid) } else { $false })
+                captured_at = $now
+            }
+            [void]$sbS.Append((($row | ConvertTo-Json -Compress)) + "`n")
+            $murl = 'https://api.vc.bilibili.com/svr_sync/v1/svr_sync/fetch_session_msgs?talker_id=' + $talker + '&session_type=1&size=20&build=0&mobi_app=web'
+            $mEnv = (Invoke-JsRetry -Port $Port -Expression ($JsProbe.Replace('__URL__', $murl).Replace('__LIMIT__', '2000000')) -TimeoutMs 60000) | ConvertFrom-Json
+            $mj = $mEnv.body | ConvertFrom-Json
+            if ($mj.code -ne 0) { Write-Log ("  talker {0}: messages failed {1}" -f $talker, $mj.code) 'WARN'; continue }
+            $sbM = New-Object System.Text.StringBuilder
+            foreach ($m in @($mj.data.messages)) {
+                $content = [string]$m.content
+                if ($content.Length -gt 300) { $content = $content.Substring(0, 300) }
+                $mrow = [pscustomobject]@{
+                    ts = [int64]$m.timestamp
+                    from_me = ([int64]$m.sender_uid -ne $talker)
+                    type = [int]$m.msg_type
+                    content = $content
+                }
+                [void]$sbM.Append((($mrow | ConvertTo-Json -Compress)) + "`n")
+            }
+            [System.IO.File]::WriteAllText((Join-Path $msgDir ($talker.ToString() + '.jsonl')), $sbM.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+            Start-Sleep -Milliseconds 400
+        }
+        [System.IO.File]::WriteAllText((Join-Path $DirDms '会话.jsonl'), $sbS.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+        Write-Log ("dm: {0} session(s) captured (limit {1})" -f $taken, $DmsLimit)
+        Stop-Browser -Port $Port -Proc $browser
+        Write-RunResult -Mode 'dms' -ExitCode 0 -Extra @{ sessions = $taken }
         exit 0
     }
 
