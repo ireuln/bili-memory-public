@@ -1,4 +1,4 @@
-# Bilibili Memory Archive
+# B印象 (Bilibili Memory Archive)
 
 > A local, offline archive of one person's Bilibili watch history, favorites and follow graph,
 > built so that a future AI assistant can actually read the past instead of guessing.
@@ -54,6 +54,15 @@ Missing values are `null` or `''` -- branch on `source` only to know why.
 It never posts anything -- publishing is the owner's decision. `-NoTitles`
 redacts titles and disables the cover wall (cover images carry the title). The
 payload never contains DMs, login state or cover images.
+
+## DM reply drafts (local, never sent)
+
+`drafts.ps1 -Queue` reports who is waiting using session metadata only -- it never
+opens message text. `-Context -Talker <id>` exports exactly one conversation as
+`<id>.ctx.json` plus a readable `<id>.md`; `-Validate -Talker <id>` checks a hand-
+or model-written `<id>.reply.json` (schema 1, `text` within `max_chars`, no
+leftover `{{placeholders}}`). The tool has no send capability, and DM content
+never enters backups or share payloads.
 
 ## Four traps that will corrupt your analysis
 

@@ -7,8 +7,8 @@
   "BackupSubdir": "bili-backup",
   "PasswordHintFile": "解密密码提示.txt",
   "PasswordHintText": "解压密码 = 我常用的那个号码",
-  "ShortcutName": "B站归档-最新备份.lnk",
-  "TrayShortcutName": "B站归档托盘.lnk",
+  "ShortcutName": "B印象-最新备份.lnk",
+  "TrayShortcutName": "B印象托盘.lnk",
   "WorkspaceFiles": ["AGENTS.md"],
   "LowPriorityFolders": ["友情收藏"],
   "FolderPriority": [],
@@ -24,6 +24,12 @@
     "Follow": "关注",
     "Dms": "私信",
     "Share": "分享"
+  },
+  "Drafts": {
+    "dir": "草稿",
+    "maxChars": 120,
+    "shareLabel": "[分享] ",
+    "contextTurns": 20
   },
   "Share": {
     "Headline": "这段时间，我在 B 站花了 {0} 小时",
@@ -47,7 +53,7 @@
     "dmsSessionsFile": "会话.jsonl"
   },
   "Tray": {
-    "okPrefix": "B站归档",
+    "okPrefix": "B印象",
     "running": "正在采集…",
     "failed": "上次失败",
     "unknown": "尚未运行",

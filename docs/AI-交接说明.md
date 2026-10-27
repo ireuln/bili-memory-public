@@ -14,6 +14,7 @@
 | **计划任务** | 注册 3–4 个 `DSH-Bili*` 任务 | 只在用户显式运行 `register-task.ps1` 时创建；`-Unregister` 可全删 |
 | **网络** | `api.bilibili.com`、`api.live.bilibili.com`、`i0.hdslb.com` | 只访问 B 站自己的接口与图床；无第三方上报、无遥测 |
 | **进程** | 启动/关闭 msedge | 只关**自己启动的**；发现别人占用时 `exit 8` 让路，绝不代杀 |
+| **私信** `<DataRoot>/<Dms>/` | 采集会话与消息（默认关闭） | 只存本地；**不进备份包、不进分享载荷**；`drafts.ps1` 默认不读正文 |
 | **桌面/开始菜单** | 生成快捷方式 | 仅"最新备份"与"托盘自启"两个 .lnk |
 
 **不碰**：其他进程内存、注册表业务键、剪贴板、屏幕、麦克风、摄像头、其他浏览器配置。
@@ -41,6 +42,7 @@
 | 路径、目录名、界面文案 | `config.json` | **不要写进 .ps1**（见下方编码陷阱） |
 | 新增一个采集来源 | `collect.ps1` 的 `$Js*` 块 + 一个 `-Mode` 分支 | 照抄 `-Follow` 的实现：`JsProbe` 取原始 JSON → `ConvertFrom-Json` → 写文件 |
 | 新增查询条件（按 UP/分区/标题…） | `query.ps1` 的 `Test-Common` + `param` | 两种来源共用同一套字段名，别在 fav 分支另起一套 |
+| 改草稿字数/措辞 | `config.json` 的 `Drafts` + `drafts.ps1` 的 `Invoke-Validate` | 私信与草稿目录永不进备份、永不进分享载荷 |
 | 新增备份目标 | `config.json` 的 `BackupTargets` | 同卷会自动硬链接 |
 | 改报告内容 | `report.ps1` + `config.json` 的 `Report.Labels` | 文案全部走配置 |
 | 改托盘菜单 | `tray.ps1` + `config.json` 的 `Tray` | 图标颜色由 `status.json` 决定 |
