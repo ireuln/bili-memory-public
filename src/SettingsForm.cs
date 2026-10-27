@@ -98,6 +98,10 @@ class SettingsForm : Form
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
+            // The child sets its console encoding to UTF-8; reading with the
+            // default ANSI decoder turned Chinese error text into mojibake.
+            psi.StandardOutputEncoding = System.Text.Encoding.UTF8;
+            psi.StandardErrorEncoding = System.Text.Encoding.UTF8;
             Process p = new Process();
             p.StartInfo = psi;
             p.EnableRaisingEvents = true;
@@ -154,6 +158,8 @@ class SettingsForm : Form
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
+            psi.StandardOutputEncoding = System.Text.Encoding.UTF8;
+            psi.StandardErrorEncoding = System.Text.Encoding.UTF8;
             using (Process p = Process.Start(psi))
             {
                 string so = p.StandardOutput.ReadToEnd();

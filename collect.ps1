@@ -1359,6 +1359,9 @@ try {
                         sign     = [string]$m.sign
                         official = $off
                         vip      = $vipType
+                        # follow_time comes free in the same relation/tag response
+                        # (the older single-user endpoint calls it mtime).
+                        follow_time = [int64]$(if ($m.PSObject.Properties['follow_time']) { $m.follow_time } else { 0 })
                     })
                 }
                 $got += $list.Count
@@ -1370,6 +1373,38 @@ try {
             Start-Sleep -Milliseconds 600
         }
 
+        # Follow time: the batch endpoint returns follow_time as null, so the
+        # value only comes from /x/relation?fid= (field name mtime there). One
+        # request per followed user, hence the per-run cap; members already
+        # resolved are skipped, so a big account fills in over several runs.
+        # Default 0 = off: this is the one place that costs a request per
+        # followed user, so the public build leaves it to the user.
+        $ftMax = 0
+        if ($Cfg -and $Cfg.PSObject.Properties['FollowTimeMax'] -and $null -ne $Cfg.FollowTimeMax) { $ftMax = [int]$Cfg.FollowTimeMax }
+        if ($ftMax -gt 0) {
+            $need = @($members | Where-Object { [int64]$_.follow_time -le 0 })
+            if ($need.Count -gt 0) {
+                $todo = @($need | Select-Object -First $ftMax)
+                Write-Log ('follow_time: {0} of {1} unknown, fetching {2}' -f $need.Count, $members.Count, $todo.Count)
+                $okFt = 0
+                $failFt = 0
+                foreach ($m in $todo) {
+                    try {
+                        $ftUrl = 'https://api.bilibili.com/x/relation?fid=' + [string]$m.mid
+                        $ftRaw = (Invoke-JsRetry -Port $Port -Expression ($JsProbe.Replace('__URL__', $ftUrl).Replace('__LIMIT__', '4000')) -TimeoutMs 30000) | ConvertFrom-Json
+                        $ftJson = $ftRaw.body | ConvertFrom-Json
+                        if ($ftJson.code -eq 0 -and $ftJson.data -and [int64]$ftJson.data.mtime -gt 0) {
+                            $m.follow_time = [int64]$ftJson.data.mtime
+                            $okFt++
+                        }
+                        else { $failFt++ }
+                    }
+                    catch { $failFt++ }
+                    Start-Sleep -Milliseconds 700
+                }
+                Write-Log ('follow_time: ok={0} fail={1}' -f $okFt, $failFt)
+            }
+        }
         $sb = New-Object System.Text.StringBuilder
         foreach ($m in $members) { [void]$sb.Append((($m | ConvertTo-Json -Compress)) + "`n") }
         [System.IO.File]::WriteAllText((Join-Path $DirFollow 'members.jsonl'), $sb.ToString(), $utf8)

@@ -577,12 +577,36 @@ if ($count -eq 0) { $postText = $Lbl.Empty + "`r`n`r`n" + '(' + $periodText + ')
 
 # ---------------------------------------------------------------- write output
 
+# A security product can refuse writes to the data folder when this script is
+# launched by the GUI (the launcher must not be granted a trust zone for that).
+# Probe the intended folder first; if it is not writable, keep the card inside
+# the tool folder, which is the one place that already has to be trusted.
+function Test-WritableDir {
+    param([string]$Path)
+    try {
+        if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Force -Path $Path | Out-Null }
+        $probe = Join-Path $Path ('.w-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        [System.IO.File]::WriteAllText($probe, 'x')
+        Remove-Item -LiteralPath $probe -Force
+        return $true
+    }
+    catch { return $false }
+}
+
 $outDir = $OutRoot
 if ($outDir -eq '') {
     $shareRoot = Join-Path $DataRoot (Get-DirName $Cfg 'Share' 'share')
     $outDir = Join-Path $shareRoot $label
 }
-if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
+if (-not (Test-WritableDir $outDir)) {
+    $fallback = Join-Path $Root ('out\' + $label)
+    Write-Host ('warn: cannot write ' + $outDir + ' (blocked?); using ' + $fallback)
+    $outDir = $fallback
+    if (-not (Test-WritableDir $outDir)) {
+        Write-Host 'ERROR: no writable output folder. A security product is blocking this script.'
+        exit 2
+    }
+}
 
 $written = New-Object System.Collections.ArrayList
 
@@ -726,9 +750,11 @@ foreach ($w in $written) {
 
 # -Open: hand the finished card to the default image viewer, so a tray click
 # ends with the picture on screen instead of "go find the folder".
+# Open the containing folder with the file selected. Launching the default
+# image viewer is a nice-to-have; relying on it is not worth another trust zone.
 if ($Open -and $cardPng -and (Test-Path -LiteralPath $cardPng)) {
-    try { Start-Process -FilePath $cardPng | Out-Null }
-    catch { Write-Host ('warn: could not open ' + $cardPng + ': ' + $_.Exception.Message) }
+    try { Start-Process explorer.exe ('/select,"' + $cardPng + '"') | Out-Null }
+    catch { Write-Host ('warn: could not open the folder: ' + $_.Exception.Message) }
 }
 
 exit 0
