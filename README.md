@@ -78,6 +78,31 @@ powershell.exe ... -File .\register-task.ps1 -Tray
 - 时间支持 `yyyy-MM-dd` / `yyyy-MM-dd HH:mm`；只给日期时 `-To` 含当天
 - 只读：不写 `DataRoot`、不启动浏览器、不联网
 
+## 分享（离线生成卡片与数据包）
+
+`share.ps1` 把一段时间的记录变成能直接发出去的东西。**只生成，不发布**：
+
+```powershell
+.\share.ps1                      # 最近 30 天
+.\share.ps1 -Period 2026-10      # 某个月
+.\share.ps1 -Period 2026         # 整年
+.\share.ps1 -Period 2026-10 -NoTitles      # 隐去标题，并自动关掉封面墙
+```
+
+产出到 `<DataRoot>\分享\<时间段>\`：
+
+| 文件 | 内容 |
+|---|---|
+| `card.png` | 卡片直出图（2× 分辨率、自动裁掉底部空白），不用自己截图 |
+| `card.html` | 单文件总结卡片，封面以 base64 内嵌，离线可开 |
+| `post.txt` | 现成文案，复制就能发 |
+| `payload\` | 数据包：`watch.jsonl` + `summary.json` + `manifest.json`（SHA256）+ `README.md` |
+
+- 默认带标题；`-NoTitles` 会同时关闭封面墙，因为封面图上就印着标题
+- `-IncludeFavorites` 额外导出这段时间新增的收藏
+- `-OnlyCard` / `-OnlyPack` 只出其中一件；`-NoPng` 跳过 PNG（只出 HTML 时用）
+- 数据包**不含私信、不含登录态、不含封面图片**
+
 ## 已知限制（重要，别踩）
 
 | 限制 | 后果 |

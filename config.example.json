@@ -20,7 +20,19 @@
     "Fav": "收藏备份",
     "Cover": "封面图",
     "Profile": "登录态\\浏览器配置",
-    "Log": "日志"
+    "Log": "日志",
+    "Follow": "关注",
+    "Dms": "私信",
+    "Share": "分享"
+  },
+  "Share": {
+    "Headline": "这段时间，我在 B 站花了 {0} 小时",
+    "Lead": "{0} 条观看记录，{1} 天有打开，平均看完 {2}%。",
+    "Empty": "这段时间没有可用的观看记录。",
+    "RedactedTitle": "（标题已隐去）",
+    "UnknownUp": "（未署名 UP）",
+    "NoHighlight": "（本段没有可统计的条目）",
+    "Footer": "数据来自本地归档，不联网、不含私信。"
   },
   "Text": {
     "masterFile": "收藏总表.jsonl",
@@ -30,7 +42,9 @@
     "stateInvalid": "已失效",
     "stateOk": "正常",
     "linkText": "链接",
-    "progressFile": "进度.json"
+    "progressFile": "进度.json",
+    "watchLaterFile": "稍后观看.jsonl",
+    "dmsSessionsFile": "会话.jsonl"
   },
   "Tray": {
     "okPrefix": "B站归档",

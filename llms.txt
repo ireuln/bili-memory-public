@@ -46,6 +46,15 @@ favorite rows share one field set (`source`, `time`, `bvid`, `title`, `up`,
 `tag`, `folder`, `duration`, `progress`, `completion`, `completed`, `invalid`).
 Missing values are `null` or `''` -- branch on `source` only to know why.
 
+## Share payload (optional, offline)
+
+`share.ps1` renders `card.png` (2x, auto-trimmed), a self-contained `card.html`
+(covers inlined as base64), `post.txt` and a documented `payload/` directory:
+`watch.jsonl`, `summary.json`, `manifest.json` (SHA256 per file) and `README.md`.
+It never posts anything -- publishing is the owner's decision. `-NoTitles`
+redacts titles and disables the cover wall (cover images carry the title). The
+payload never contains DMs, login state or cover images.
+
 ## Four traps that will corrupt your analysis
 
 1. `duration` is the **video length**, not time watched. Use `progress` for watch time.

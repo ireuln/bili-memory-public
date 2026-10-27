@@ -9,6 +9,14 @@
   - `-Source history|fav|both`，两种来源输出**同一套字段名**
   - 默认 JSON 信封（`schema: 1`），`-Table` 给人看，`-OutFile` 落盘
   - 排序 `-Sort time|completion|duration` + `-Ascending`
+- `share.ps1` + `share/` 模板：离线生成分享载荷（只生成、不发布）
+  - `card.png`：用采集器同一个 Edge 无头渲染，2× 分辨率、自动裁掉底部空白
+  - `card.html`：单文件总结卡片，封面 base64 内嵌，离线可开
+  - `post.txt`：现成文案
+  - `payload/`：`watch.jsonl` + `summary.json` + `manifest.json`（SHA256）+ `README.md`
+  - `-NoTitles` 隐去标题并自动关闭封面墙（封面图上印着标题）
+  - `-IncludeFavorites` / `-OnlyCard` / `-OnlyPack` / `-NoPng`
+  - 时间范围支持 `lastNd` / `yyyy-MM` / `yyyy` / 显式 `-From -To`
 
 ### 修复
 
