@@ -353,6 +353,14 @@ function Update-Tray {
     }
 }
 
+function Start-ShareCard {
+    # -Open makes share.ps1 hand the finished PNG to the default image viewer.
+    # No -NoExit here: the card is the result, the console is just noise.
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    Start-Process -FilePath $ps -WindowStyle Minimized -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'share.ps1'), '-Open'
+    ) | Out-Null
+}
 function Start-ScriptVisible {
     param([string]$Script, [string]$Extra = '')
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -893,7 +901,7 @@ function Invoke-Safe {
 $miFav.add_Click({ Invoke-Safe { Start-Run 'fav' } $MenuFav })
 $miFollow.add_Click({ Invoke-Safe { Start-Run 'follow' } $MenuFollow })
 $miReport.add_Click({ Invoke-Safe { Start-ScriptVisible 'report.ps1' } $MenuReport })
-$miShare.add_Click({ Invoke-Safe { Start-ScriptVisible 'share.ps1' } $MenuShare })
+$miShare.add_Click({ Invoke-Safe { Start-ShareCard } $MenuShare })
 $miBackup.add_Click({ Invoke-Safe { Start-Run 'backup' } $MenuBackup })
 $miCold.add_Click({ Invoke-Safe { Start-Run 'cold' } $MenuCold })
 $miData.add_Click({ Invoke-Safe { Show-DataPopup } $MenuData })

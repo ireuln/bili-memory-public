@@ -36,7 +36,8 @@ param(
     [switch]$NoPng,
     [switch]$IncludeFavorites,
     [switch]$OnlyCard,
-    [switch]$OnlyPack
+    [switch]$OnlyPack,
+    [switch]$Open
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,10 +49,25 @@ $Cfg = $null
 if (Test-Path $ConfigFile) {
     $Cfg = [System.IO.File]::ReadAllText($ConfigFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 }
+
+# A light watermark on the rendered card. Text comes from config.json so this
+# file stays ASCII; the point is that a card re-shared elsewhere still carries
+# the project name, without covering the user's own content.
+$WmOn = $true
+if ($Cfg -and $Cfg.PSObject.Properties['CardWatermark'] -and $null -ne $Cfg.CardWatermark) {
+    $WmOn = [bool]$Cfg.CardWatermark
+}
+$WmText = 'bili-memory'
+if ($Cfg -and $Cfg.PSObject.Properties['WatermarkText'] -and $Cfg.WatermarkText) {
+    $WmText = [string]$Cfg.WatermarkText
+}
+$cardPng = $null
 if (-not $Cfg -or -not $Cfg.DataRoot) {
     Write-Host 'ERROR: config.json missing or has no DataRoot.'
     exit 2
 }
+. (Join-Path $Root 'lib\ui-lang.ps1')
+$Cfg = Merge-UiLanguage -Cfg $Cfg -Root $Root
 $DataRoot = [string]$Cfg.DataRoot
 
 $EdgeExe = if ($Cfg.BrowserExe) { [string]$Cfg.BrowserExe } else { 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' }
@@ -158,10 +174,33 @@ $dayCount = [int](($toDate - $fromDate).TotalDays) + 1
 $QueryScript = Join-Path $Root 'query.ps1'
 if (-not (Test-Path $QueryScript)) { Write-Host 'ERROR: query.ps1 not found next to share.ps1.'; exit 2 }
 
+# HIPS products (and some locked-down profiles) deny a background script that
+# writes into %TEMP%; GetTempFileName then throws "access to the path is
+# denied" and the whole card fails. Try a few writable places in turn instead
+# of assuming the temp folder works.
+function New-ScratchPath {
+    $candidates = New-Object System.Collections.ArrayList
+    try { [void]$candidates.Add([System.IO.Path]::GetTempPath()) } catch { }
+    [void]$candidates.Add($Root)
+    if ($DataRoot) { [void]$candidates.Add($DataRoot) }
+
+    foreach ($dir in $candidates) {
+        if (-not $dir) { continue }
+        try {
+            if (-not (Test-Path -LiteralPath $dir)) { continue }
+            $path = Join-Path $dir ('share-' + [guid]::NewGuid().ToString('N').Substring(0, 10) + '.json')
+            [System.IO.File]::WriteAllText($path, '', (New-Object System.Text.UTF8Encoding($false)))
+            return $path
+        }
+        catch { continue }
+    }
+    throw 'no writable scratch directory (tried the temp folder, the tool folder and DataRoot). A security product may be blocking writes; whitelist the tool folder.'
+}
+
 function Read-Query {
     param([string]$SourceKind)
 
-    $tmp = [System.IO.Path]::GetTempFileName()
+    $tmp = New-ScratchPath
     try {
         & $QueryScript -From $fromStr -To $toStr -Source $SourceKind -Json -OutFile $tmp 6>$null | Out-Null
         $code = $LASTEXITCODE
@@ -329,8 +368,55 @@ function Trim-CardPng {
     }
 }
 
-# ---------------------------------------------------------------- build card
+# Draw a small, low-opacity project mark in the corner. Kept deliberately
+# weak: the card belongs to the user, the watermark only has to survive a
+# re-upload. A one-pixel dark shadow keeps it readable on light and dark cards.
+function Add-CardWatermark {
+    param([string]$Path, [string]$Text, [int]$Alpha = 96)
 
+    if (-not $Text) { return $false }
+    Add-Type -AssemblyName System.Drawing
+    $bmp = $null
+    try {
+        $bmp = New-Object System.Drawing.Bitmap($Path)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+        $px = [int][Math]::Max(12, [Math]::Round($bmp.Width / 90))
+        $font = New-Object System.Drawing.Font('Microsoft YaHei', $px, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+        $size = $g.MeasureString($Text, $font)
+        $x = [int]($bmp.Width - $size.Width - 18)
+        $y = [int]($bmp.Height - $size.Height - 12)
+        if ($x -lt 4) { $x = 4 }
+        if ($y -lt 4) { $y = 4 }
+
+        $shadow = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(60, 0, 0, 0))
+        $g.DrawString($Text, $font, $shadow, ($x + 1), ($y + 1))
+        $shadow.Dispose()
+
+        $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb($Alpha, 255, 255, 255))
+        $g.DrawString($Text, $font, $brush, $x, $y)
+        $brush.Dispose()
+        $font.Dispose()
+        $g.Dispose()
+
+        # GDI+ locks the file it decoded from: saving to the same path throws
+        # "A generic error occurred in GDI+". Write a sibling file, then swap.
+        $tmp = $Path + '.wm.tmp'
+        $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Dispose()
+        $bmp = $null
+        if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+        Move-Item -LiteralPath $tmp -Destination $Path -Force
+        return $true
+    }
+    catch { return $false }
+    finally {
+        try { if ($bmp) { $bmp.Dispose() } } catch { }
+    }
+}
+
+# ---------------------------------------------------------------- build card
 $genText = (Get-Date).ToString('yyyy-MM-dd HH:mm')
 $headline = ''
 $lead = ''
@@ -502,6 +588,12 @@ if (-not $OnlyPack) {
         $pngPath = Join-Path $outDir 'card.png'
         if (Save-CardPng -HtmlPath $cardPath -OutPng $pngPath -EdgeExe $EdgeExe) {
             [void](Trim-CardPng -Path $pngPath)
+            if ($WmOn) {
+                if (-not (Add-CardWatermark -Path $pngPath -Text $WmText)) {
+                    Write-Host 'warn: watermark skipped'
+                }
+            }
+            $cardPng = $pngPath
             [void]$written.Add($pngPath)
         }
         else {
@@ -619,6 +711,13 @@ Write-Host ('out     : ' + $outDir)
 foreach ($w in $written) {
     $size = [math]::Round((Get-Item $w).Length / 1KB, 1)
     Write-Host ('  ' + (Split-Path -Leaf $w) + '  ' + $size + ' KB')
+}
+
+# -Open: hand the finished card to the default image viewer, so a tray click
+# ends with the picture on screen instead of "go find the folder".
+if ($Open -and $cardPng -and (Test-Path -LiteralPath $cardPng)) {
+    try { Start-Process -FilePath $cardPng | Out-Null }
+    catch { Write-Host ('warn: could not open ' + $cardPng + ': ' + $_.Exception.Message) }
 }
 
 exit 0
