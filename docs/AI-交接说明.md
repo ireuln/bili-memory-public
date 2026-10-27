@@ -93,7 +93,7 @@ if ($MyMode) {
 | `x/relation/tags`、`x/relation/tag` | ✅ 可用，无需签名 |
 | `web-interface/history/cursor` | ✅ 可用，上限约 1200 条 |
 | `x/v3/fav/resource/list` | ✅ 可用，20 条/页 |
-| `x/player/wbi/playurl` | ✅ 可用，但**三个条件缺一不可**：WBI 签名、播放器全套参数、页面在 `www.bilibili.com` 源下。缺任一条返回 `{"data":{"v_voucher":...}}`（风控票），不是报错 |
+| `x/player/wbi/playurl` | ✅ 可用，但**不进公开版**：需签名 + 播放器全套参数 + 页面在 `www` 源，缺一返回 `v_voucher` 风控票。细节只在本地代码注释里，本文不展开 |
 
 ---
 

@@ -105,25 +105,6 @@ powershell.exe ... -File .\register-task.ps1 -Tray
 - `-OnlyCard` / `-OnlyPack` 只出其中一件；`-NoPng` 跳过 PNG（只出 HTML 时用）
 - 数据包**不含私信、不含登录态、不含封面图片**
 
-## 下载（逐条取链，不批量）
-
-`fetch.ps1` 用同一个专用浏览器取 `playurl`，再把媒体从 CDN 直连拉下来：
-
-```powershell
-.\fetch.ps1 -Bvid BV1xx411c7mD -ListOnly    # 只列可用清晰度，不下载
-.\fetch.ps1 -Bvid BV1xx411c7mD              # 下载默认 720P 单文件
-.\fetch.ps1 -Bvid BV1xx411c7mD -Quality 32  # 480P
-```
-
-- WBI 签名在 PowerShell 里算，取链在浏览器页面内发——**cookie 不出浏览器**
-- 下载走 CDN 直链，**不带你的 cookie**（链接自带临时令牌，几小时后失效）
-- 产出 `<DataRoot>\下载\<bv>_<qn>.mp4` 和 `<bv>.json`（大小、SHA256、清晰度；**不存链接**）
-- `-Dash` 能拿到 1080P 以上的分离流，但**要 ffmpeg 合并**，本工具不提供
-- **一次一条**：批量是另一个量级——全部有效收藏约 8,166 小时，4–12 TB
-- 想批量？`query.ps1 -OutList urls.txt -UrlFormat` 出一份清单，交给 [Bilibili Evolved](https://github.com/The1812/Bilibili-Evolved) 或 [BBDown](https://github.com/nilaoda/BBDown)。写自己自动化的接口说明见 [`docs/自动化接口.md`](docs/自动化接口.md)
-
-> 只备份你自己有权保存的内容。公开发布是另一回事，见文首风险表与 `docs/风险与合规声明.md`。
-
 ## 私信与回复草稿（默认关闭，仅本地）
 
 私信采集默认关闭，要跑 `collect.ps1 -Dms` 才会采。`drafts.ps1` 只为"回复"准备材料：**不读正文也能用，且永远不会发送**。
@@ -149,6 +130,7 @@ powershell.exe ... -File .\register-task.ps1 -Tray
 | `is_finish` 基本不可用 | 实测 1,199 条里只有 1 条为 1 |
 | 收藏总表**按视频去重** | 同一视频在多个夹只留最后一个归属 |
 | 拿不到播放器事件 | 拖进度条、倍速、暂停都记录不了，只有采样快照 |
+| **不提供视频下载** | 取链与下载不在本仓库范围内。需要时用专用下载器；本工具只负责"从归档里选出该下哪些"（`query.ps1 -OutList`） |
 
 ## 可选：常驻采样（**默认关闭**）
 
