@@ -56,12 +56,19 @@ param(
     [int]$DmsLimit = 30,
     [switch]$FavCheck,
     [switch]$IncludeAllFollows,
+    [switch]$Enrich,
+    [int]$EnrichMax = 0,
+    [int]$EnrichDelayMs = 0,
     [int]$Port = 9223,
     [int]$LoginTimeoutSec = 300
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Off
+if ($Probe -and $Probe -notmatch '^https?://') {
+    Write-Host 'Probe must be a full http(s) URL.'
+    exit 2
+}
 
 $Root      = Split-Path -Parent $PSCommandPath
 $ConfigFile = Join-Path $Root 'config.json'
@@ -94,6 +101,11 @@ $ProfileDir = Join-Path $DataRoot (Get-DirName $Cfg 'Profile' 'profile')
 $LogDir     = Join-Path $DataRoot (Get-DirName $Cfg 'Log' 'logs')
 $DirFollow  = Join-Path $DataRoot (Get-DirName $Cfg 'Follow' 'follows')
 $DirDms     = Join-Path $DataRoot (Get-DirName $Cfg 'Dms' 'dms')
+$DirHeat    = Join-Path $DataRoot (Get-DirName $Cfg 'Heat' 'heat')
+$DirDetail  = Join-Path $DataRoot (Get-DirName $Cfg 'Detail' 'details')
+. (Join-Path $Root 'lib\heat.ps1')
+. (Join-Path $Root 'lib\detail.ps1')
+. (Join-Path $Root 'lib\folders.ps1')
 $StateFile  = Join-Path $DirHistory 'state.json'
 $EdgeExe    = if ($Cfg -and $Cfg.BrowserExe) { [string]$Cfg.BrowserExe } else { 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' }
 $HomeUrl    = 'https://www.bilibili.com/'
@@ -114,6 +126,8 @@ $Ui = [pscustomobject]@{
     progressFile = 'progress.json'
     watchLaterFile = 'watch-later.jsonl'
     dmsSessionsFile = 'dm-sessions.jsonl'
+    heatFile = 'stats.jsonl'
+    detailFile = 'details.jsonl'
 }
 if ($Cfg -and $Cfg.Text) {
     foreach ($p in $Cfg.Text.PSObject.Properties) {
@@ -121,9 +135,28 @@ if ($Cfg -and $Cfg.Text) {
     }
 }
 
-foreach ($d in @($DirHistory, $DirFav, $DirCover, $ProfileDir, $LogDir, $DirFollow, $DirDms)) {
+foreach ($d in @($DirHistory, $DirFav, $DirCover, $ProfileDir, $LogDir, $DirFollow, $DirDms, $DirHeat, $DirDetail)) {
     if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 }
+
+$HeatFile = Join-Path $DirHeat $Ui.heatFile
+$DetailFile = Join-Path $DirDetail $Ui.detailFile
+# Counters are free in the favourites response, but snapshotting every video
+# every day would grow the file without bound. Config:
+#   HeatEnabled = false -> do not snapshot at all
+#   HeatMaxRows = N > 0 -> at most N new rows per run (default 5000), 0 = no cap
+$HeatOn = $true
+if ($Cfg -and $Cfg.PSObject.Properties['HeatEnabled'] -and $null -ne $Cfg.HeatEnabled) { $HeatOn = [bool]$Cfg.HeatEnabled }
+$HeatMaxRows = 5000
+if ($Cfg -and $Cfg.PSObject.Properties['HeatMaxRows'] -and $null -ne $Cfg.HeatMaxRows) { $HeatMaxRows = [int]$Cfg.HeatMaxRows }
+
+# Enrichment budget: one request per video (~300 KB), so the default is a
+# deliberately small 300 per run; the queue rotates by enriched_at, so the
+# whole library still gets covered over time.
+$EnrichBudget = 300
+if ($Cfg -and $Cfg.PSObject.Properties['EnrichMax'] -and $null -ne $Cfg.EnrichMax) { $EnrichBudget = [int]$Cfg.EnrichMax }
+$EnrichDelay = 600
+if ($Cfg -and $Cfg.PSObject.Properties['EnrichDelayMs'] -and $null -ne $Cfg.EnrichDelayMs) { $EnrichDelay = [int]$Cfg.EnrichDelayMs }
 
 $LogFile = Join-Path $LogDir ('collect-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 
@@ -642,6 +675,7 @@ $JsFavPage = @'
       for (const m of medias) {
         const up = m.upper || {};
         const attr = m.attr || 0;
+        const ci = m.cnt_info || {};
         out.push({
           bvid: m.bvid || '',
           aid: m.id || 0,
@@ -656,7 +690,10 @@ $JsFavPage = @'
           attr: attr,
           invalid: ((attr & 1) === 1) || !m.cover,
           intro: (m.intro || '').slice(0, 120),
-          link: m.link || ''
+          link: m.link || '',
+          play: ci.play || 0,
+          danmaku: ci.danmaku || 0,
+          fav_count: ci.collect || 0
         });
       }
       pages++;
@@ -935,6 +972,8 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
                     first_seen = $now; last_seen = $now
                     invalid_since = $(if ($it.invalid) { $now } else { '' })
                     intro = $it.intro; link = $it.link; cover = $it.cover
+                    play = [int64]$it.play; danmaku = [int64]$it.danmaku; fav_count = [int64]$it.fav_count
+                    stats_at = $now
                 }
                 $master[$k] = $rec
                 $newCount++
@@ -946,6 +985,15 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
                 if ($it.upper) { $rec.upper = $it.upper }
                 if ($it.cover) { $rec.cover = $it.cover }
                 $rec.attr = $it.attr
+                # Counters come for free in the same response; keep the record
+                # current and let the heat snapshot below own the time series.
+                foreach ($cntName in @('play', 'danmaku', 'fav_count')) {
+                    $val = [int64]$it.$cntName
+                    if ($rec.PSObject.Properties[$cntName]) { $rec.$cntName = $val }
+                    else { $rec | Add-Member -NotePropertyName $cntName -NotePropertyValue $val -Force }
+                }
+                if ($rec.PSObject.Properties['stats_at']) { $rec.stats_at = $now }
+                else { $rec | Add-Member -NotePropertyName stats_at -NotePropertyValue $now -Force }
                 if ([bool]$it.invalid -and -not $rec.invalid) {
                     $rec.invalid = $true
                     $rec.invalid_since = $now
@@ -1011,7 +1059,104 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
 
     $total = Write-FavMaster -Map $master
     Write-Log ("master written: {0} favorite(s) total, {1} new this run" -f $total, $grandNew)
+
+    # Heat snapshot: the counters were free in the same response, so this adds
+    # no request. Newest favourites first, because the row cap (if any) should
+    # cut the least interesting tail, not the things the user just saved.
+    if ($HeatOn) {
+        $heatRows = New-Object System.Collections.ArrayList
+        $cands = @($master.Values) | Where-Object { $_.bvid -and -not $_.invalid } |
+                 Sort-Object { [int64]$_.fav_time } -Descending
+        foreach ($r in $cands) {
+            $vPlay = 0; $vDm = 0; $vFav = 0
+            if ($r.PSObject.Properties['play']) { $vPlay = [int64]$r.play }
+            if ($r.PSObject.Properties['danmaku']) { $vDm = [int64]$r.danmaku }
+            if ($r.PSObject.Properties['fav_count']) { $vFav = [int64]$r.fav_count }
+            [void]$heatRows.Add([pscustomobject]@{
+                bvid = [string]$r.bvid; view = $vPlay; danmaku = $vDm; fav = $vFav; source = 'fav'
+            })
+        }
+        $hr = Merge-HeatSnapshot -Path $HeatFile -Rows $heatRows -MaxRows $HeatMaxRows
+        Write-Log ("heat: total={0} added={1} updated={2} skipped={3}" -f $hr.Total, $hr.Added, $hr.Updated, $hr.Skipped)
+    }
+
     return [pscustomobject]@{ Total = $total; New = $grandNew }
+}
+
+# ---------------------------------------------------------------- enrich
+
+function Invoke-Enrich {
+    # ---------------------------------------------------------------------------
+    # Deliberately NOT going through the browser: view/detail is public data, so
+    # a plain request works, costs no CDP round-trip, and can be tested without
+    # logging in. Member-only videos simply fail and are retried next time.
+    param([int]$Max = 300, [int]$DelayMs = 600)
+
+    $empty = [pscustomobject]@{ Requested = 0; Ok = 0; Fail = 0; DetailFile = $DetailFile }
+    if ($Max -le 0) { Write-Log 'enrich: skipped (EnrichMax <= 0)'; return $empty }
+
+    $master = Read-FavMaster
+    $cands = @(@($master.Values) | Where-Object { $_.bvid -and -not $_.invalid } | ForEach-Object {
+        [pscustomobject]@{
+            bvid     = [string]$_.bvid
+            fav_time = [int64]$_.fav_time
+            weight   = (Get-FolderWeight -Cfg $Cfg -Name ([string]$_.folder))
+        }
+    } | Where-Object { [int]$_.weight -gt 0 })
+    if ($cands.Count -eq 0) { Write-Log 'enrich: no candidates (run a fav collection first)'; return $empty }
+
+    $details = Read-DetailMap -Path $DetailFile
+    $queue = @(Select-EnrichQueue -Candidates $cands -Details $details -Max $Max)
+    if ($queue.Count -eq 0) { Write-Log 'enrich: queue empty'; return $empty }
+
+    Write-Log ("enrich: {0} of {1} candidate(s) queued, {2} ms apart" -f $queue.Count, $cands.Count, $DelayMs)
+    $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36'
+    $hdr = @{ 'User-Agent' = $ua; 'Referer' = 'https://www.bilibili.com/' }
+    $ok = 0
+    $fail = 0
+    $records = New-Object System.Collections.ArrayList
+    $heatRows = New-Object System.Collections.ArrayList
+    $i = 0
+
+    foreach ($bvid in $queue) {
+        $i++
+        try {
+            $uri = 'https://api.bilibili.com/x/web-interface/view/detail?bvid=' + $bvid
+            $resp = Invoke-RestMethod -Uri $uri -Headers $hdr -TimeoutSec 20
+            if ($resp.code -ne 0) {
+                $fail++
+                Write-Log ("  enrich {0}: api code {1}" -f $bvid, $resp.code) 'WARN'
+            } else {
+                $rec = Convert-DetailRecord -Data $resp.data -Bvid $bvid
+                if ($null -eq $rec) {
+                    $fail++
+                    Write-Log ("  enrich {0}: unusable payload" -f $bvid) 'WARN'
+                } else {
+                    [void]$records.Add($rec)
+                    [void]$heatRows.Add([pscustomobject]@{
+                        bvid = $rec.bvid; view = $rec.view; danmaku = $rec.danmaku; fav = $rec.favorite
+                        reply = $rec.reply; like = $rec.like; coin = $rec.coin; share = $rec.share
+                        source = 'detail'
+                    })
+                    $ok++
+                }
+            }
+        } catch {
+            $fail++
+            Write-Log ("  enrich {0}: {1}" -f $bvid, $_.Exception.Message) 'WARN'
+        }
+        if ($i -lt $queue.Count -and $DelayMs -gt 0) { Start-Sleep -Milliseconds $DelayMs }
+    }
+
+    if ($records.Count -gt 0) {
+        $dm = Merge-DetailSnapshot -Path $DetailFile -Records $records
+        Write-Log ("enrich details: total={0} added={1} updated={2}" -f $dm.Total, $dm.Added, $dm.Updated)
+    }
+    if ($HeatOn -and $heatRows.Count -gt 0) {
+        $hr = Merge-HeatSnapshot -Path $HeatFile -Rows $heatRows -MaxRows $HeatMaxRows
+        Write-Log ("enrich heat: added={0} updated={1}" -f $hr.Added, $hr.Updated)
+    }
+    return [pscustomobject]@{ Requested = $queue.Count; Ok = $ok; Fail = $fail; DetailFile = $DetailFile }
 }
 
 # ---------------------------------------------------------------- main
@@ -1069,7 +1214,10 @@ try {
     $null = Wait-CdpReady -Port $Port
 
     if ($Probe) {
-        $expr = $JsProbe.Replace('__URL__', $Probe).Replace('__LIMIT__', '3000')
+        # The URL is interpolated into a single-quoted JS string, so escape the
+        # string metacharacters instead of pasting the raw value.
+        $probeLiteral = $Probe.Replace('\', '\\').Replace("'", "\'").Replace("`r", '\r').Replace("`n", '\n')
+        $expr = $JsProbe.Replace('__URL__', $probeLiteral).Replace('__LIMIT__', '3000')
         $raw = Invoke-JsRetry -Port $Port -Expression $expr -TimeoutMs 60000
         Write-Host $raw
         Write-Log ('probe: ' + $Probe + ' -> ' + $raw)
@@ -1269,34 +1417,33 @@ try {
                 $hit
             })
         }
-        # Lowest-priority folders are skipped by default so the weekly refresh
-        # stays short; -IncludeLow or -Force brings them back.
-        if (-not $IncludeLow -and -not $Force -and $Cfg.LowPriorityFolders) {
-            $low = @($Cfg.LowPriorityFolders)
+        # Weight every folder: 0 = skip by default, 3 = refresh first. The rules
+        # live in config.json (FolderWeight), so no personal folder name is baked
+        # into this script or into the example config.
+        foreach ($f in $folders) {
+            $wf = Get-FolderWeight -Cfg $Cfg -Name ([string]$f.title)
+            $f | Add-Member -NotePropertyName weight -NotePropertyValue $wf -Force
+        }
+        if (-not $IncludeLow -and -not $Force) {
             $before = $folders.Count
-            $folders = @($folders | Where-Object {
-                $skipIt = $false
-                foreach ($pat in $low) { if ($_.title -like "*$pat*") { $skipIt = $true } }
-                -not $skipIt
-            })
+            $folders = @($folders | Where-Object { [int]$_.weight -gt 0 })
             if ($before -ne $folders.Count) {
-                Write-Log ("low-priority filter: skipped {0} folder(s) matching {1}" -f ($before - $folders.Count), ($low -join ', '))
+                Write-Log ("weight filter: skipped {0} folder(s) with weight 0" -f ($before - $folders.Count))
             }
         }
-        # Order folders by the user's stated priority so a -Top run refreshes
-        # what matters first and the low-value tail can wait.
-        if ($Cfg.FolderPriority) {
-            $prio = @($Cfg.FolderPriority)
-            $folders = @($folders | Sort-Object {
+        # Higher weight first, then the user's stated folder order, so a -Top run
+        # refreshes what matters and the low-value tail can wait.
+        $prio = @()
+        if ($Cfg.FolderPriority) { $prio = @($Cfg.FolderPriority) }
+        $folders = @($folders | Sort-Object -Property @{ Expression = { - [int]$_.weight } }, @{ Expression = {
                 $t = [string]$_.title
                 $r = 999
                 for ($pi = 0; $pi -lt $prio.Count; $pi++) {
                     if ($t -like ('*' + $prio[$pi] + '*')) { $r = $pi; break }
                 }
                 $r
-            })
-            Write-Log ('priority order: ' + (($folders | ForEach-Object { $_.title }) -join ' > '))
-        }
+            } })
+        Write-Log ('priority order: ' + (($folders | ForEach-Object { $_.title }) -join ' > '))
         if ($Top -gt 0 -and $folders.Count -gt $Top) {
             $folders = @($folders | Select-Object -First $Top)
             Write-Log ('-Top {0}: only the first {1} folder(s) this run' -f $Top, $folders.Count)
@@ -1308,6 +1455,12 @@ try {
         $w = if ($CoverWidth -gt 0) { $CoverWidth } elseif ($Cfg -and $Cfg.CoverWidth) { [int]$Cfg.CoverWidth } else { 320 }
         $favRes = Invoke-FavCollect -Port $Port -Folders $folders -MaxPages $FavMaxPages -CoverWidth $w -WithCover (-not $NoCover) -Force:$Force
         Stop-Browser -Port $Port -Proc $browser
+        if ($Enrich) {
+            $em = if ($EnrichMax -gt 0) { $EnrichMax } else { $EnrichBudget }
+            $ed = if ($EnrichDelayMs -gt 0) { $EnrichDelayMs } else { $EnrichDelay }
+            $en = Invoke-Enrich -Max $em -DelayMs $ed
+            Write-Log ("=== enrich done | requested={0} ok={1} fail={2} ===" -f $en.Requested, $en.Ok, $en.Fail)
+        }
         Write-Log ("=== fav done | total={0} new={1} ===" -f $favRes.Total, $favRes.New)
         Write-RunResult -Mode 'fav' -ExitCode 0 -Extra @{ total = $favRes.Total; added = $favRes.New; folders = $folders.Count }
         exit 0
@@ -1359,6 +1512,12 @@ try {
     $state.lastRun = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     Write-State -State $state
     Write-Log ("=== done | total={0} lastViewAt={1} ===" -f $state.total, $state.lastViewAt)
+    if ($Enrich) {
+        $em = if ($EnrichMax -gt 0) { $EnrichMax } else { $EnrichBudget }
+        $ed = if ($EnrichDelayMs -gt 0) { $EnrichDelayMs } else { $EnrichDelay }
+        $en = Invoke-Enrich -Max $em -DelayMs $ed
+        Write-Log ("=== enrich done | requested={0} ok={1} fail={2} ===" -f $en.Requested, $en.Ok, $en.Fail)
+    }
     Write-RunResult -Mode 'history' -ExitCode 0 -Extra @{
         fetched = $records.Count; written = $n; total = $state.total; lastViewAt = $state.lastViewAt; pages = $res.pages
     }
