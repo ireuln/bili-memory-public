@@ -220,6 +220,8 @@ powershell.exe ... -File .\register-task.ps1 -Sampling off   # 关掉
 - [`docs/限制与不做.md`](docs/限制与不做.md) — 做不了 / 不好做 / 不该做，附原因与替代
 - [`docs/AI-交接说明.md`](docs/AI-交接说明.md) — 权限清单、风险、改造地图
 - [`docs/风险与合规声明.md`](docs/风险与合规声明.md) — 隐私 / 法律 / AI / 代码风险
+- [`docs/第三方代码政策.md`](docs/第三方代码政策.md) — 引入他人代码的三道门槛与许可清单
+- [`docs/致谢.md`](docs/致谢.md) — 实际引入与参考过的项目（当前：无代码引入）
 - [`config.example.json`](config.example.json) — 全部可配置项
 ## 许可
 
