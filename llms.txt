@@ -7,7 +7,7 @@
 ## What this is
 
 Bilibili has no personal history export. Human memory fades and favorites die — measured on a
-real 14,026-item library, 14.9% of saved videos were already invalid. This tool records the
+a real 14,000-item library, roughly 15% of saved videos were already invalid. This tool records the
 following daily into plain local files, and never uploads anything:
 
 - watch history (API caps at ~1200 recent items, hence daily collection)

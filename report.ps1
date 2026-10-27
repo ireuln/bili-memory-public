@@ -179,9 +179,10 @@ if ($favs.Count -gt 0) {
     W ''
 
     if ($inv.Count -gt 0) {
-        W ('### ' + (T 'invalidList' 'invalid list') + ' (' + $TopN + ')')
+        # The heading shows the real total; the table below is capped at $TopN.
+        W ('### ' + (T 'invalidList' 'invalid list') + ' (' + $inv.Count + ', showing ' + [math]::Min($TopN, $inv.Count) + ')')
         W ''
-        W ('| title | uploader | ' + (T 'count' 'count') + ' |')
+        W ('| title | uploader | ' + (T 'linkText' 'link') + ' |')
         W '|---|---|---|'
         foreach ($r in ($inv | Select-Object -First $TopN)) {
             $t = ([string]$r.title) -replace '\|', '\|'
