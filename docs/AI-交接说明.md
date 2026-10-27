@@ -43,6 +43,7 @@
 | 新增一个采集来源 | `collect.ps1` 的 `$Js*` 块 + 一个 `-Mode` 分支 | 照抄 `-Follow` 的实现：`JsProbe` 取原始 JSON → `ConvertFrom-Json` → 写文件 |
 | 新增查询条件（按 UP/分区/标题…） | `query.ps1` 的 `Test-Common` + `param` | 两种来源共用同一套字段名，别在 fav 分支另起一套 |
 | 改草稿字数/措辞 | `config.json` 的 `Drafts` + `drafts.ps1` 的 `Invoke-Validate` | 私信与草稿目录永不进备份、永不进分享载荷 |
+| 改下载清晰度/参数 | `fetch.ps1` 的 `Get-WbiQuery` 参数表 | 少一个播放器参数就变成 `v_voucher`；页面必须在 www 源 |
 | 新增备份目标 | `config.json` 的 `BackupTargets` | 同卷会自动硬链接 |
 | 改报告内容 | `report.ps1` + `config.json` 的 `Report.Labels` | 文案全部走配置 |
 | 改托盘菜单 | `tray.ps1` + `config.json` 的 `Tray` | 图标颜色由 `status.json` 决定 |
@@ -92,6 +93,7 @@ if ($MyMode) {
 | `x/relation/tags`、`x/relation/tag` | ✅ 可用，无需签名 |
 | `web-interface/history/cursor` | ✅ 可用，上限约 1200 条 |
 | `x/v3/fav/resource/list` | ✅ 可用，20 条/页 |
+| `x/player/wbi/playurl` | ✅ 可用，但**三个条件缺一不可**：WBI 签名、播放器全套参数、页面在 `www.bilibili.com` 源下。缺任一条返回 `{"data":{"v_voucher":...}}`（风控票），不是报错 |
 
 ---
 

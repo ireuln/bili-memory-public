@@ -9,6 +9,13 @@
 
 ### 新增
 
+- `fetch.ps1`：单条视频取链与下载（WBI 签名 + CDN 直连）
+  - 签名在 PowerShell 里算（.NET `MD5`），取链在浏览器页面内发，cookie 不出浏览器
+  - 下载走 CDN 直链，**不带 cookie**；清单里不存会过期的直链
+  - 实测 `x/player/wbi/playurl` 的三个必要条件：WBI 签名、播放器全套参数、
+    页面必须在 `www.bilibili.com` 源下——缺一条就返回 `v_voucher`（风控票）
+  - `-ListOnly` / `-Quality` / `-Dash`；不提供批量，也不内置 ffmpeg 合并
+  - 产物 `<DataRoot>\下载\<bv>_<qn>.mp4` + `<bv>.json`（大小 / SHA256 / 清晰度）
 - `drafts.ps1`：回复草稿脚手架（本地、永不发送）
   - `-Queue`：只读会话元数据，列出"谁在等你回"，不碰任何正文
   - `-Context -Talker <id>`：导出单个会话的上下文包（`.ctx.json` + 可读 `.md`）
