@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### 新增
+
+- `query.ps1`：只读取数接口（不联网、不写 `DataRoot`）
+  - 按时间窗 / UP（名字或 UID）/ 分区 / 标题关键词 / BV 号 / 收藏夹筛选
+  - `-Source history|fav|both`，两种来源输出**同一套字段名**
+  - 默认 JSON 信封（`schema: 1`），`-Table` 给人看，`-OutFile` 落盘
+  - 排序 `-Sort time|completion|duration` + `-Ascending`
+
+### 修复
+
+- `report.ps1` 把 `稍后观看.jsonl` 当成观看记录统计：历史条数虚高 133 条（1,337 → 实际
+  1,204），并凭空多出一个 1970-01-01 活跃日。现在按 `config.json` 的 `watchLaterFile`
+  显式排除，且跳过没有 `view_at` 的行。
+
 ## v0.1.0 — 2026-10-27
 
 首个可用版本。

@@ -33,10 +33,17 @@ function Epoch2Local { param($E) return [DateTimeOffset]::FromUnixTimeSeconds([i
 
 # ---- load ---------------------------------------------------------------
 $hist = @()
+# The watch-later file lives in the same folder but is NOT watch history: its
+# rows have no view_at. Counting them inflated the total by ~11% and added a
+# bogus 1970-01-01 active day.
+$LaterFile = if ($Cfg.Text -and $Cfg.Text.watchLaterFile) { [string]$Cfg.Text.watchLaterFile } else { 'watch-later.jsonl' }
 foreach ($f in Get-ChildItem $DirHistory -Filter '*.jsonl' -ErrorAction SilentlyContinue) {
+    if ($f.Name -eq $LaterFile) { continue }
     foreach ($line in [System.IO.File]::ReadLines($f.FullName)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        try { $hist += ($line | ConvertFrom-Json) } catch { }
+        try { $hrec = $line | ConvertFrom-Json } catch { continue }
+        if ($null -eq $hrec.view_at) { continue }
+        $hist += $hrec
     }
 }
 $favs = @()
