@@ -31,3 +31,6 @@ desktop.ini
 
 # workspace-specific session manifest
 .session.json
+
+# local secret pattern list (kept out of the repo on purpose)
+.secret-patterns
