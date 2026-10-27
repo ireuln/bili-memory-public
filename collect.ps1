@@ -476,6 +476,10 @@ $JsCollect = @'
           duration: it.duration || 0,
           progress: (typeof it.progress === 'number' ? it.progress : null),
           is_finish: it.is_finish || 0,
+          completion: (typeof it.progress === 'number' && it.progress > 0 && it.duration > 0)
+            ? Math.min(1, it.progress / it.duration) : null,
+          completed: (typeof it.progress === 'number' && it.progress > 0 && it.duration > 0)
+            ? (it.progress / it.duration >= 0.9) : false,
           videos: it.videos || 1,
           business: hist.business || 'archive'
         });
