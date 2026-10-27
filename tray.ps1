@@ -46,6 +46,20 @@ $LogDir = Join-Path $DataRoot $Cfg.Dirs.Log
 Write-AppLog -Cfg $Cfg -Root $Root -Level info -Message ('tray start pid=' + $PID + ' ui=' + [string]$Cfg.UiLanguage)
 Write-AppLog -Cfg $Cfg -Root $Root -Level debug -Message ('root=' + $Root + ' data=' + $DataRoot)
 
+# A single throwing event handler must not take the tray down. By default
+# WinForms shows the "unhandled exception" dialog and the process exits, so one
+# bad click (or a queued event after a form was disposed) kills the icon until
+# the next logon. Catch it, log it, keep running.
+try {
+    [System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException)
+} catch { }
+[System.Windows.Forms.Application]::add_ThreadException({
+    param($sender, $e)
+    try {
+        Write-AppLog -Cfg $Cfg -Root $Root -Level error -Message ('ui exception caught: ' + $e.Exception.GetType().Name + ': ' + $e.Exception.Message)
+    } catch { }
+})
+
 $L = $Cfg.Tray
 function Lbl { param([string]$Key, [string]$Fallback) if ($L -and $L.PSObject.Properties[$Key]) { return [string]$L.PSObject.Properties[$Key].Value } return $Fallback }
 
@@ -736,9 +750,28 @@ function Show-DataPopup {
     })
     $f.Add_MouseDown({
         param($sender, $e)
-        if ($script:popupCloseRect -and $script:popupCloseRect.Contains($e.X, $e.Y)) { $script:popup.Close() }
+        # Close via $sender, never via $script:popup: FormClosed sets that to
+        # $null, and a queued MouseDown after that used to kill the whole tray
+        # with "cannot call a method on a null-valued expression".
+        try {
+            if (-not $script:popupCloseRect -or -not $e) { return }
+            if (-not $script:popupCloseRect.Contains($e.X, $e.Y)) { return }
+            if ($sender -and -not $sender.IsDisposed) { $sender.Close() }
+            elseif ($script:popup -and -not $script:popup.IsDisposed) { $script:popup.Close() }
+        } catch {
+            try { Write-AppLog -Cfg $Cfg -Root $Root -Level error -Message ('popup mousedown failed: ' + $_.Exception.Message) } catch { }
+        }
     })
-    $f.Add_KeyDown({ if ($_.KeyCode -eq [System.Windows.Forms.Keys]::Escape) { $script:popup.Close() } })
+    $f.Add_KeyDown({
+        param($sender, $e)
+        try {
+            if (-not $e -or $e.KeyCode -ne [System.Windows.Forms.Keys]::Escape) { return }
+            if ($sender -and -not $sender.IsDisposed) { $sender.Close() }
+            elseif ($script:popup -and -not $script:popup.IsDisposed) { $script:popup.Close() }
+        } catch {
+            try { Write-AppLog -Cfg $Cfg -Root $Root -Level error -Message ('popup keydown failed: ' + $_.Exception.Message) } catch { }
+        }
+    })
     $f.Add_FormClosed({
         $script:popup = $null
         if ($script:popupTimer) { $script:popupTimer.Stop(); $script:popupTimer = $null }
