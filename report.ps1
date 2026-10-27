@@ -28,7 +28,10 @@ if (-not (Test-Path $RepDir)) { New-Item -ItemType Directory -Force -Path $RepDi
 
 $L = $Cfg.Report.Labels
 function T { param([string]$Key, [string]$Fallback) if ($L -and $L.PSObject.Properties[$Key]) { return [string]$L.PSObject.Properties[$Key].Value } return $Fallback }
-function Title { param([string]$Key, [string]$Fallback) if ($Cfg.Report.PSObject.Properties[$Key]) { return [string]$Cfg.Report.PSObject.Properties[$Key].Value } return $Fallback }
+# config.example.json ships without a "Report" section, so $Cfg.Report can be
+# $null on a fresh install; indexing into it threw "Cannot index into a null
+# array" the first time a new user asked for a report.
+function Title { param([string]$Key, [string]$Fallback) if ($Cfg.Report -and $Cfg.Report.PSObject.Properties[$Key]) { return [string]$Cfg.Report.PSObject.Properties[$Key].Value } return $Fallback }
 function Epoch2Local { param($E) return [DateTimeOffset]::FromUnixTimeSeconds([int64]$E).ToLocalTime() }
 
 # ---- load ---------------------------------------------------------------
