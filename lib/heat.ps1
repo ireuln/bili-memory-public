@@ -23,6 +23,27 @@ function Get-HeatKey {
     return $Bvid + '|' + $Date
 }
 
+function Get-HeatLastDates {
+    <#
+      bvid -> newest snapshot date already on disk. Used to rotate the row
+      budget: the videos sampled longest ago (or never) go first, so a capped
+      run does not starve the same tail every single day.
+    #>
+    param([string]$Path)
+    $map = @{}
+    if (-not (Test-Path $Path)) { return $map }
+    foreach ($line in [System.IO.File]::ReadLines($Path)) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $o = $null
+        try { $o = $line | ConvertFrom-Json } catch { continue }
+        if (-not $o -or -not $o.PSObject.Properties['bvid'] -or -not $o.bvid) { continue }
+        $b = [string]$o.bvid
+        $d = if ($o.PSObject.Properties['date']) { [string]$o.date } else { '' }
+        if (-not $map.ContainsKey($b) -or $d -gt $map[$b]) { $map[$b] = $d }
+    }
+    return $map
+}
+
 function Merge-HeatSnapshot {
     [CmdletBinding()]
     param(

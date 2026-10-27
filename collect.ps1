@@ -1061,12 +1061,18 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
     Write-Log ("master written: {0} favorite(s) total, {1} new this run" -f $total, $grandNew)
 
     # Heat snapshot: the counters were free in the same response, so this adds
-    # no request. Newest favourites first, because the row cap (if any) should
-    # cut the least interesting tail, not the things the user just saved.
+    # no request. Order = never sampled first, then oldest sample, so a capped
+    # run rotates through the whole library instead of re-sampling the same N.
     if ($HeatOn) {
         $heatRows = New-Object System.Collections.ArrayList
-        $cands = @($master.Values) | Where-Object { $_.bvid -and -not $_.invalid } |
-                 Sort-Object { [int64]$_.fav_time } -Descending
+        $lastDates = Get-HeatLastDates -Path $HeatFile
+        $cands = @(@($master.Values) | Where-Object { $_.bvid -and -not $_.invalid } | ForEach-Object {
+            $b = [string]$_.bvid
+            $ld = ''
+            if ($lastDates.ContainsKey($b)) { $ld = [string]$lastDates[$b] }
+            [pscustomobject]@{ rec = $_; last = $ld }
+        } | Sort-Object -Property @{ Expression = { $_.last } }, @{ Expression = { [int64]$_.rec.fav_time }; Descending = $true } |
+            ForEach-Object { $_.rec })
         foreach ($r in $cands) {
             $vPlay = 0; $vDm = 0; $vFav = 0
             if ($r.PSObject.Properties['play']) { $vPlay = [int64]$r.play }
