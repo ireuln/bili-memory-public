@@ -43,6 +43,8 @@ param(
     [switch]$Ascending,
     [switch]$Table,
     [switch]$Json,
+    [string]$OutList = '',
+    [switch]$UrlFormat,
     [string]$OutFile = ''
 )
 
@@ -298,6 +300,27 @@ else {
 
 $out = @($sorted)
 if ($Limit -gt 0 -and $out.Count -gt $Limit) { $out = @($out | Select-Object -First $Limit) }
+
+# Hand a plain list to an external downloader (BBDown, yt-dlp, a userscript's
+# batch panel). One id per line: no JSON, no quoting, trivially consumable.
+if ($OutList -ne '') {
+    $lines = New-Object System.Collections.ArrayList
+    foreach ($item in $out) {
+        $bv = [string]$item.bvid
+        if ($bv -eq '') { continue }
+        if ($UrlFormat) { [void]$lines.Add('https://www.bilibili.com/video/' + $bv) }
+        else { [void]$lines.Add($bv) }
+    }
+    $full = $OutList
+    if (-not [System.IO.Path]::IsPathRooted($full)) { $full = Join-Path $Root $full }
+    $parentDir = Split-Path -Parent $full
+    if ($parentDir -and -not (Test-Path $parentDir)) { New-Item -ItemType Directory -Force -Path $parentDir | Out-Null }
+    $body = ''
+    if ($lines.Count -gt 0) { $body = ($lines -join "`r`n") + "`r`n" }
+    [System.IO.File]::WriteAllText($full, $body, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ('list: {0} id(s) -> {1}' -f $lines.Count, $full)
+    exit 0
+}
 
 # ---------------------------------------------------------------- emit
 

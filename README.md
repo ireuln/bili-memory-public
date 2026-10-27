@@ -120,6 +120,7 @@ powershell.exe ... -File .\register-task.ps1 -Tray
 - 产出 `<DataRoot>\下载\<bv>_<qn>.mp4` 和 `<bv>.json`（大小、SHA256、清晰度；**不存链接**）
 - `-Dash` 能拿到 1080P 以上的分离流，但**要 ffmpeg 合并**，本工具不提供
 - **一次一条**：批量是另一个量级——全部有效收藏约 8,166 小时，4–12 TB
+- 想批量？`query.ps1 -OutList urls.txt -UrlFormat` 出一份清单，交给 [Bilibili Evolved](https://github.com/The1812/Bilibili-Evolved) 或 [BBDown](https://github.com/nilaoda/BBDown)。写自己自动化的接口说明见 [`docs/自动化接口.md`](docs/自动化接口.md)
 
 > 只备份你自己有权保存的内容。公开发布是另一回事，见文首风险表与 `docs/风险与合规声明.md`。
 
@@ -221,6 +222,7 @@ powershell.exe ... -File .\register-task.ps1 -Sampling off   # 关掉
 - [`docs/AI-交接说明.md`](docs/AI-交接说明.md) — 权限清单、风险、改造地图
 - [`docs/风险与合规声明.md`](docs/风险与合规声明.md) — 隐私 / 法律 / AI / 代码风险
 - [`docs/第三方代码政策.md`](docs/第三方代码政策.md) — 引入他人代码的三道门槛与许可清单
+- [`docs/自动化接口.md`](docs/自动化接口.md) — **给其他 AI**：稳定接口、四个配方骨架、接入外部下载器
 - [`docs/致谢.md`](docs/致谢.md) — 实际引入与参考过的项目（当前：无代码引入）
 - [`config.example.json`](config.example.json) — 全部可配置项
 ## 许可

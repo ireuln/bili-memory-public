@@ -64,6 +64,19 @@ or model-written `<id>.reply.json` (schema 1, `text` within `max_chars`, no
 leftover `{{placeholders}}`). The tool has no send capability, and DM content
 never enters backups or share payloads.
 
+## Building automation on top of this
+
+Read `docs/自动化接口.md` first. Short version: `query.ps1` is the only stable
+read interface (JSON envelope, `-Table`, or `-OutList` for a plain
+one-id-per-line list). Anything that changes external state -- downloading in
+bulk, sending replies, posting -- is deliberately **not** in this repo.
+
+That doc has skeleton recipes for per-page (multi-P), per-season (合集) and
+per-uploader automation, with the exact seams to patch and the traps in each
+(notably: `space/wbi/arc/search` needs a full set of fingerprint parameters or
+it answers `-352`). None of those recipes is implemented here -- build them
+yourself, and keep them out of the scheduled tasks.
+
 ## Four traps that will corrupt your analysis
 
 1. `duration` is the **video length**, not time watched. Use `progress` for watch time.
