@@ -145,9 +145,11 @@ powershell.exe ... -File .\register-task.ps1 -Sampling off   # 关掉
 ## 文档
 
 - [`docs/数据契约.md`](docs/数据契约.md) — 字段含义、单位、陷阱、退出码
+- [`docs/能力说明.md`](docs/能力说明.md) — **首次使用必读**：能得到什么、做不到什么、日常运行什么样
+- [`docs/限制与不做.md`](docs/限制与不做.md) — 做不了 / 不好做 / 不该做，附原因与替代
+- [`docs/AI-交接说明.md`](docs/AI-交接说明.md) — 权限清单、风险、改造地图
 - [`docs/风险与合规声明.md`](docs/风险与合规声明.md) — 隐私 / 法律 / AI / 代码风险
 - [`config.example.json`](config.example.json) — 全部可配置项
-
 ## 许可
 
 GPL-3.0。详见 [LICENSE](LICENSE)。

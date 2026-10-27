@@ -149,5 +149,6 @@ Write-Host '  2. favorites    :  powershell -File .\run-task.ps1 -Mode fav -Time
 Write-Host '  3. schedule     :  powershell -File .\register-task.ps1 -Tray'
 Write-Host '  4. tray icon    :  powershell -File .\tray.ps1'
 Write-Host ''
+Write-Host 'first-time users: read docs/ (the capability doc) before relying on the output.' -ForegroundColor Cyan
 Write-Host 'setup finished.' -ForegroundColor Green
 exit 0
