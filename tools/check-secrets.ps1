@@ -77,7 +77,7 @@ function Scan-Tree {
 
 if ($Staged) {
     if (-not $Quiet) { Write-Host 'scanning staged files only...' }
-    $stagedFiles = & $git diff --cached --name-only --diff-filter=ACM
+    $stagedFiles = & $git -c core.quotepath=false diff --cached --name-only --diff-filter=ACM
     foreach ($f in $stagedFiles) {
         if (-not (Test-Path $f)) { continue }
         foreach ($pat in $patterns) {

@@ -51,6 +51,8 @@ param(
     [int]$MaxPages = 40,
     [string]$Probe = '',
     [switch]$Follow,
+    [switch]$WatchLater,
+    [switch]$FavCheck,
     [switch]$IncludeAllFollows,
     [int]$Port = 9223,
     [int]$LoginTimeoutSec = 300
@@ -107,6 +109,7 @@ $Ui = [pscustomobject]@{
     stateOk      = 'ok'
     linkText     = 'link'
     progressFile = 'progress.json'
+    watchLaterFile = 'watch-later.jsonl'
 }
 if ($Cfg -and $Cfg.Text) {
     foreach ($p in $Cfg.Text.PSObject.Properties) {
@@ -405,6 +408,26 @@ $JsProbe = @'
 })()
 '@
 
+$JsWatchLater = @'
+(async () => {
+  try {
+    const r = await fetch('https://api.bilibili.com/x/v2/history/toview', { credentials: 'include' });
+    const j = await r.json();
+    if (j.code !== 0) { return JSON.stringify({ ok: false, code: j.code, message: j.message }); }
+    const d = j.data || {};
+    const list = (d.list || []).map(function (it) {
+      const o = it.owner || {};
+      return { bvid: it.bvid || '', aid: it.aid || 0, title: it.title || '',
+        author: o.name || '', author_mid: o.mid || 0, tag: it.tname || '',
+        duration: it.duration || 0,
+        progress: (typeof it.progress === 'number' ? it.progress : null),
+        add_at: it.add_at || 0, pubdate: it.pubdate || 0 };
+    });
+    return JSON.stringify({ ok: true, count: d.count || 0, list: list });
+  } catch (e) { return JSON.stringify({ ok: false, error: String(e) }); }
+})()
+@'
+
 $JsFavFolders = @'
 (async () => {
   try {
@@ -601,7 +624,7 @@ $JsFavPage = @'
   const DELAY_MAX = __DELAY_MAX__;
   try {
     const out = [];
-    let pn = 1, pages = 0;
+    let pn = 1, pages = 0, exhausted = false;
     while (pages < MAXPAGES) {
       const url = 'https://api.bilibili.com/x/v3/fav/resource/list?media_id=' + MEDIA_ID +
                   '&pn=' + pn + '&ps=20&platform=web&order=mtime&type=0&tid=0';
@@ -633,13 +656,13 @@ $JsFavPage = @'
         });
       }
       pages++;
-      if (!d.has_more || medias.length === 0) { break; }
+      if (!d.has_more || medias.length === 0) { exhausted = true; break; }
       pn++;
       await new Promise(function (res) {
         setTimeout(res, DELAY_MIN + Math.floor(Math.random() * Math.max(1, DELAY_MAX - DELAY_MIN)));
       });
     }
-    return JSON.stringify({ ok: true, media_id: MEDIA_ID, list: out, pages: pages });
+    return JSON.stringify({ ok: true, media_id: MEDIA_ID, list: out, pages: pages, exhausted: exhausted });
   } catch (e) {
     return JSON.stringify({ ok: false, error: 'exception', message: String(e), list: [], pages: 0 });
   }
@@ -833,6 +856,26 @@ param($payload, $Width)
     return @($ok, $fail)
 }
 
+function Get-FavFolders {
+    # Fetch the folder list through the generic probe + PowerShell parsing.
+    # A dedicated JS block here kept returning an empty string, so this path is
+    # deliberately dumb: raw JSON out, ConvertFrom-Json in.
+    param([int]$Port)
+    $st = (Invoke-JsRetry -Port $Port -Expression $JsLoginCheck -TimeoutMs 30000) | ConvertFrom-Json
+    if (-not $st.isLogin) { return $null }
+    $u = 'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=' + $st.mid
+    $env1 = (Invoke-JsRetry -Port $Port -Expression ($JsProbe.Replace('__URL__', $u).Replace('__LIMIT__', '2000000')) -TimeoutMs 60000) | ConvertFrom-Json
+    $body = $env1.body | ConvertFrom-Json
+    if ($body.code -ne 0) { Write-Log ('folder list api failed: ' + $body.code) 'ERROR'; return $null }
+    $list = @($body.data.list)
+    $out = @()
+    foreach ($f1 in $list) {
+        $out += [pscustomobject]@{ id = $f1.id; fid = $f1.fid; title = $f1.title; count = $f1.media_count; attr = $f1.attr; state = $f1.state }
+    }
+    return $out
+    $null = $Port
+}
+
 function Invoke-FavCollect {
     # ---------------------------------------------------------------------------
 param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$WithCover, [switch]$Force)
@@ -909,6 +952,32 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
             }
             if ($rec.invalid) { $invCount++ }
         }
+        # Detect items unfavourited since the last complete scan of this folder.
+        # Only trust the diff when paging actually exhausted, otherwise a partial
+        # fetch would mark live items as removed.
+        if ($res.exhausted) {
+            $seen = @{}
+            foreach ($it in $items) { $seen[(Get-FavKey $it)] = $true }
+            $removedCount = 0
+            foreach ($k2 in @($master.Keys)) {
+                $rec2 = $master[$k2]
+                if ([long]$rec2.folder_id -ne [long]$folder.id) { continue }
+                $hasProp = $rec2.PSObject.Properties.Name -contains 'removed_at'
+                if ($seen.ContainsKey($k2)) {
+                    if ($hasProp -and $rec2.removed_at) { $rec2.removed_at = '' }
+                } else {
+                    if (-not $hasProp) {
+                        $rec2 | Add-Member -NotePropertyName removed_at -NotePropertyValue $now -Force
+                        $removedCount++
+                    } elseif (-not $rec2.removed_at) {
+                        $rec2.removed_at = $now
+                        $removedCount++
+                    }
+                }
+            }
+            if ($removedCount -gt 0) { Write-Log ("  {0} item(s) marked removed from this folder" -f $removedCount) }
+        }
+
         $written = Write-FavMarkdown -Map $master -FolderTitle $folder.title -FolderId ([long]$folder.id)
         $totalNow = Write-FavMaster -Map $master
         $ck[$ckKey] = (Get-Date).ToString('o')
@@ -1001,6 +1070,27 @@ try {
         Write-Host $raw
         Write-Log ('probe: ' + $Probe + ' -> ' + $raw)
         Stop-Browser -Port $Port -Proc $browser
+        exit 0
+    }
+
+    if ($WatchLater) {
+        $wurl = 'https://api.bilibili.com/x/v2/history/toview'
+        $wraw = Invoke-JsRetry -Port $Port -Expression ($JsProbe.Replace('__URL__', $wurl).Replace('__LIMIT__', '2000000')) -TimeoutMs 90000
+        $wEnv = $wraw | ConvertFrom-Json
+        $wj = $wEnv.body | ConvertFrom-Json
+        if ($wj.code -ne 0) { Write-Log ("watch-later failed: " + $wj.code) 'ERROR'; Stop-Browser -Port $Port -Proc $browser; exit 4 }
+        $wItems = @($wj.data.list)
+        $wNow = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        $sbW = New-Object System.Text.StringBuilder
+        foreach ($wIt in $wItems) {
+            $wLine = $wIt | Select-Object *, @{ n = 'captured_at'; e = { $wNow } }
+            [void]$sbW.Append((($wLine | ConvertTo-Json -Compress)) + "`n")
+        }
+        $wf = Join-Path $DirHistory $Ui.watchLaterFile
+        [System.IO.File]::WriteAllText($wf, $sbW.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+        Write-Log ("watch-later: {0} item(s) -> {1}" -f $wItems.Count, $wf)
+        Stop-Browser -Port $Port -Proc $browser
+        Write-RunResult -Mode 'watchlater' -ExitCode 0 -Extra @{ count = $wItems.Count }
         exit 0
     }
 
@@ -1104,18 +1194,18 @@ try {
     }
 
     if ($FavFolders) {
-        $raw = Invoke-JsRetry -Port $Port -Expression $JsFavFolders -TimeoutMs 60000
-        Write-Host $raw
-        Write-Log ("favfolders: " + $raw)
+        $ff = Get-FavFolders -Port $Port
+        if ($null -eq $ff) { Write-Log "favfolders: failed" "ERROR"; Stop-Browser -Port $Port -Proc $browser; exit 4 }
+        $raw = ($ff | ConvertTo-Json -Depth 4 -Compress)
         Stop-Browser -Port $Port -Proc $browser
         exit 0
     }
 
     if ($Fav) {
-        $rawF = Invoke-JsRetry -Port $Port -Expression $JsFavFolders -TimeoutMs 60000
-        $fj = $rawF | ConvertFrom-Json
-        if (-not $fj.ok) { throw ("folder list failed: {0} {1}" -f $fj.error, $fj.message) }
-        $folders = @($fj.folders)
+        $foldersRaw = Get-FavFolders -Port $Port
+        if ($null -eq $foldersRaw) { throw "folder list failed" }
+        $folders = @($foldersRaw)
+        $fj = [pscustomobject]@{ ok = $true }
         if ($FavOnly -and $FavOnly.Count -gt 0) {
             $folders = @($folders | Where-Object {
                 $hit = $false
@@ -1158,6 +1248,7 @@ try {
         Write-Log ("fav mode: {0} folder(s) selected, cover={1}" -f $folders.Count, (-not $NoCover))
         if ($folders.Count -eq 0) { Write-Log 'no folder matched -FavOnly or filters' 'ERROR'; Stop-Browser -Port $Port -Proc $browser; exit 5 }
 
+        if ($FavCheck) { $NoCover = $true }
         $w = if ($CoverWidth -gt 0) { $CoverWidth } elseif ($Cfg -and $Cfg.CoverWidth) { [int]$Cfg.CoverWidth } else { 320 }
         $favRes = Invoke-FavCollect -Port $Port -Folders $folders -MaxPages $FavMaxPages -CoverWidth $w -WithCover (-not $NoCover) -Force:$Force
         Stop-Browser -Port $Port -Proc $browser
