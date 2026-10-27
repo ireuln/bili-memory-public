@@ -113,6 +113,7 @@ $Ui = [pscustomobject]@{
     linkText     = 'link'
     progressFile = 'progress.json'
     watchLaterFile = 'watch-later.jsonl'
+    dmsSessionsFile = 'dm-sessions.jsonl'
 }
 if ($Cfg -and $Cfg.Text) {
     foreach ($p in $Cfg.Text.PSObject.Properties) {
@@ -1121,7 +1122,7 @@ try {
             [System.IO.File]::WriteAllText((Join-Path $msgDir ($talker.ToString() + '.jsonl')), $sbM.ToString(), (New-Object System.Text.UTF8Encoding($false)))
             Start-Sleep -Milliseconds 400
         }
-        [System.IO.File]::WriteAllText((Join-Path $DirDms '会话.jsonl'), $sbS.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllText((Join-Path $DirDms $Ui.dmsSessionsFile), $sbS.ToString(), (New-Object System.Text.UTF8Encoding($false)))
         Write-Log ("dm: {0} session(s) captured (limit {1})" -f $taken, $DmsLimit)
         Stop-Browser -Port $Port -Proc $browser
         Write-RunResult -Mode 'dms' -ExitCode 0 -Extra @{ sessions = $taken }
