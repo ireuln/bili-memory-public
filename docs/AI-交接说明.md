@@ -40,6 +40,7 @@
 |---|---|---|
 | 路径、目录名、界面文案 | `config.json` | **不要写进 .ps1**（见下方编码陷阱） |
 | 新增一个采集来源 | `collect.ps1` 的 `$Js*` 块 + 一个 `-Mode` 分支 | 照抄 `-Follow` 的实现：`JsProbe` 取原始 JSON → `ConvertFrom-Json` → 写文件 |
+| 新增查询条件（按 UP/分区/标题…） | `query.ps1` 的 `Test-Common` + `param` | 两种来源共用同一套字段名，别在 fav 分支另起一套 |
 | 新增备份目标 | `config.json` 的 `BackupTargets` | 同卷会自动硬链接 |
 | 改报告内容 | `report.ps1` + `config.json` 的 `Report.Labels` | 文案全部走配置 |
 | 改托盘菜单 | `tray.ps1` + `config.json` 的 `Tray` | 图标颜色由 `status.json` 决定 |

@@ -62,6 +62,22 @@ powershell.exe ... -File .\register-task.ps1 -Tray
 
 代价是多一个约 150 MB 的 profile 目录——**它等价于你的登录态，不要拷贝、上传、分享**。
 
+## 查询（只读，不联网）
+
+`query.ps1` 把散落的 jsonl 变成一个稳定的取数接口，适合交给别的脚本或 AI：
+
+```powershell
+.\query.ps1 -From 2026-10-01 -Json                 # 本月看过的
+.\query.ps1 -Up <UP名> -Limit 20 -Table            # 某 UP 最近 20 条
+.\query.ps1 -Source fav -Folder <收藏夹名> -Table   # 某个收藏夹
+.\query.ps1 -Title AI -Sort completion -Limit 50 -OutFile out.json
+```
+
+- 默认输出 JSON 信封（`schema: 1`），字段见 `docs/数据契约.md`
+- `-Source history|fav|both`，两种来源**输出同一套字段名**
+- 时间支持 `yyyy-MM-dd` / `yyyy-MM-dd HH:mm`；只给日期时 `-To` 含当天
+- 只读：不写 `DataRoot`、不启动浏览器、不联网
+
 ## 已知限制（重要，别踩）
 
 | 限制 | 后果 |

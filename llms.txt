@@ -32,6 +32,20 @@ following daily into plain local files, and never uploads anything:
 | `<DataRoot>/last-result.json` | machine-readable result of the latest collection run |
 | `status.json` | scheduler state for the tray indicator |
 
+## Query it, do not re-parse it
+
+`query.ps1` is the supported read interface: local only, no browser, no network.
+
+```powershell
+.\query.ps1 -From 2026-10-01 -Source both -Json
+.\query.ps1 -Up <uploader> -Sort completion -Limit 20 -Table
+```
+
+It returns `{schema:1, matched, returned, items:[...]}` where history and
+favorite rows share one field set (`source`, `time`, `bvid`, `title`, `up`,
+`tag`, `folder`, `duration`, `progress`, `completion`, `completed`, `invalid`).
+Missing values are `null` or `''` -- branch on `source` only to know why.
+
 ## Four traps that will corrupt your analysis
 
 1. `duration` is the **video length**, not time watched. Use `progress` for watch time.
