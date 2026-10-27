@@ -1,44 +1,134 @@
 #requires -version 5.1
 <#
-  Register the archive automation. Everything goes through run-task.ps1 so each
-  scheduled run gets the lock, timeout, retry and status.json treatment.
+  Apply the per-feature automation choices from config.json -> Automation.
 
+  Every feature can be "scheduled" or "manual":
+    - scheduled : a Windows scheduled task is registered
+    - manual    : no task is registered; run it by hand when you want
+  "Startup" controls the tray icon: "tray" adds it to the user's Start menu
+  startup folder, "none" removes it.
+
+  Choices live in config.json, so they survive re-runs:
+
+    "Automation": {
+      "Startup":   "none",
+      "History":   "scheduled",
+      "Favorites": "scheduled",
+      "Follows":   "scheduled",
+      "Backup":    "scheduled",
+      "BackupCold":"manual"
+    }
+
+  Usage:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\register-task.ps1
-    ... -File .\register-task.ps1 -Unregister
-    ... -File .\register-task.ps1 -Tray          (add tray to user startup)
+    ... -File .\register-task.ps1 -DryRun              # show, change nothing
+    ... -File .\register-task.ps1 -Backup manual -Save # flip one feature
+    ... -File .\register-task.ps1 -Startup tray -Save
+    ... -File .\register-task.ps1 -Unregister          # remove tasks + startup
+
+  Command-line flags override config for this run; add -Save to persist them
+  back into config.json.
 #>
 [CmdletBinding()]
 param(
     [switch]$Unregister,
     [switch]$Tray,
+    [ValidateSet('tray', 'none')]
+    [string]$Startup = '',
+    [ValidateSet('scheduled', 'manual')]
+    [string]$History = '',
+    [ValidateSet('scheduled', 'manual')]
+    [string]$Favorites = '',
+    [ValidateSet('scheduled', 'manual')]
+    [string]$Follows = '',
+    [ValidateSet('scheduled', 'manual')]
+    [string]$Backup = '',
+    [ValidateSet('scheduled', 'manual')]
+    [string]$BackupCold = '',
     [switch]$Yes,
-    [string]$Sampling = 'off'
+    [string]$Sampling = 'off',
+    [switch]$DryRun,
+    [switch]$Save
 )
 
 $ErrorActionPreference = 'Stop'
+# --- encoding bootstrap -------------------------------------------------------
+# A child PowerShell writes its output as UTF-8 while the parent decodes with
+# the ANSI code page, which is how "access denied" turns into mojibake in an
+# error dialog. Both sides agreeing on UTF-8 avoids that. A hidden process has
+# no console, hence the catch.
+try {
+    $script:OutEncoding = New-Object System.Text.UTF8Encoding($false)
+    [Console]::OutputEncoding = $script:OutEncoding
+    $OutputEncoding = $script:OutEncoding
+} catch { }
+# -----------------------------------------------------------------------------
 $Root = Split-Path -Parent $PSCommandPath
 $Runner = Join-Path $Root 'run-task.ps1'
 $PsExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-if (-not (Test-Path $Runner)) { throw "run-task.ps1 missing next to this script" }
+if (-not (Test-Path $Runner)) { throw 'run-task.ps1 missing next to this script' }
+
+$CfgFile = Join-Path $Root 'config.json'
+if (-not (Test-Path $CfgFile)) { throw 'config.json missing; run setup.ps1 first' }
+$Cfg = [System.IO.File]::ReadAllText($CfgFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+
+$TrayName = if ($Cfg.TrayShortcutName) { [string]$Cfg.TrayShortcutName } else { 'bili-tray.lnk' }
+$StartupDir = [Environment]::GetFolderPath('Startup')
+$TrayLnk = Join-Path $StartupDir $TrayName
 
 $Tasks = @(
-    @{ Name = 'DSH-BiliHistory'; Mode = 'history'; Time = '04:00'; Timeout = 60; Desc = 'Collect Bilibili watch history (daily).' },
-    @{ Name = 'DSH-BiliFavs';    Mode = 'fav';     Time = '05:00'; Timeout = 90; Desc = 'Refresh Bilibili favorites + invalid timeline (weekly, Sunday).' },
-    @{ Name = 'DSH-BiliFollows'; Mode = 'follow';  Time = '05:40'; Timeout = 30; Desc = 'Refresh follow groups / special follows / recent top uploaders (weekly, Sunday).' },
-    @{ Name = 'DSH-BiliBackup';  Mode = 'backup';  Time = '06:00'; Timeout = 30; Desc = 'Build encrypted archive snapshot (weekly, Sunday).' }
+    @{ Key = 'History';    Name = 'DSH-BiliHistory'; Mode = 'history'; Cadence = 'daily';  Time = '04:00'; Timeout = 60; Desc = 'Collect Bilibili watch history (daily).' },
+    @{ Key = 'Favorites';  Name = 'DSH-BiliFavs';    Mode = 'fav';     Cadence = 'weekly'; Time = '05:00'; Timeout = 90; Desc = 'Refresh Bilibili favorites + invalid timeline (weekly, Sunday).' },
+    @{ Key = 'Follows';    Name = 'DSH-BiliFollows'; Mode = 'follow';  Cadence = 'weekly'; Time = '05:40'; Timeout = 30; Desc = 'Refresh follow groups / special follows / recent top uploaders (weekly, Sunday).' },
+    @{ Key = 'Backup';     Name = 'DSH-BiliBackup';  Mode = 'backup';  Cadence = 'weekly'; Time = '06:00'; Timeout = 30; Desc = 'Build archive snapshot (weekly, Sunday).' },
+    @{ Key = 'BackupCold'; Name = 'DSH-BiliCold';    Mode = 'cold';    Cadence = 'weekly'; Time = '06:20'; Timeout = 20; Desc = 'Text-only cold copy of history + favorites (weekly, Sunday).' }
 )
 
+# Defaults preserve the old behaviour: collection + weekly snapshot scheduled,
+# cold copy manual, no tray autostart.
+$Auto = [ordered]@{
+    Startup    = 'none'
+    History    = 'scheduled'
+    Favorites  = 'scheduled'
+    Follows    = 'scheduled'
+    Backup     = 'scheduled'
+    BackupCold = 'manual'
+}
+if ($Cfg.Automation) {
+    foreach ($k in @($Auto.Keys)) {
+        $p = $Cfg.Automation.PSObject.Properties[$k]
+        if ($p -and $p.Value) { $Auto[$k] = [string]$p.Value }
+    }
+}
+if ($Tray) { $Auto.Startup = 'tray' }
+if ($PSBoundParameters.ContainsKey('Startup'))    { $Auto.Startup = $Startup }
+if ($PSBoundParameters.ContainsKey('History'))    { $Auto.History = $History }
+if ($PSBoundParameters.ContainsKey('Favorites'))  { $Auto.Favorites = $Favorites }
+if ($PSBoundParameters.ContainsKey('Follows'))    { $Auto.Follows = $Follows }
+if ($PSBoundParameters.ContainsKey('Backup'))     { $Auto.Backup = $Backup }
+if ($PSBoundParameters.ContainsKey('BackupCold')) { $Auto.BackupCold = $BackupCold }
+
+function Remove-TaskSafe {
+    param([string]$Name)
+    if (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) {
+        if (-not $DryRun) { Unregister-ScheduledTask -TaskName $Name -Confirm:$false | Out-Null }
+        Write-Host ('  remove task : ' + $Name)
+    }
+}
+
+function Remove-TrayShortcut {
+    if (Test-Path $TrayLnk) {
+        if (-not $DryRun) { Remove-Item $TrayLnk -Force }
+        Write-Host ('  remove startup: ' + $TrayLnk)
+    }
+}
+
 if ($Unregister) {
-    foreach ($t in $Tasks) {
-        if (Get-ScheduledTask -TaskName $t.Name -ErrorAction SilentlyContinue) {
-            Unregister-ScheduledTask -TaskName $t.Name -Confirm:$false
-            Write-Host ("removed: " + $t.Name)
-        }
-    }
-    if (Get-ScheduledTask -TaskName 'DSH-BiliSample' -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName 'DSH-BiliSample' -Confirm:$false
-        Write-Host 'removed: DSH-BiliSample'
-    }
+    Write-Host 'removing every scheduled task and the tray startup shortcut...'
+    foreach ($t in $Tasks) { Remove-TaskSafe $t.Name }
+    Remove-TaskSafe 'DSH-BiliSample'
+    Remove-TrayShortcut
+    Write-Host 'done. nothing will run automatically.'
     exit 0
 }
 
@@ -80,15 +170,17 @@ if ($Sampling -ne 'off') {
         -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
     $sampPrincipal = New-ScheduledTaskPrincipal -UserId ("{0}\{1}" -f $env:USERDOMAIN, $env:USERNAME) -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName 'DSH-BiliSample' -Action $action -Trigger $trigger `
-        -Settings $settings2 -Principal $sampPrincipal -Force `
-        -Description ("High-frequency history sampling every {0} min. Risk: rate limiting / session invalidation." -f $minutes) | Out-Null
+    if (-not $DryRun) {
+        Register-ScheduledTask -TaskName 'DSH-BiliSample' -Action $action -Trigger $trigger `
+            -Settings $settings2 -Principal $sampPrincipal -Force `
+            -Description ("High-frequency history sampling every {0} min. Risk: rate limiting / session invalidation." -f $minutes) | Out-Null
+    }
     Write-Host ("registered DSH-BiliSample: every {0} min" -f $minutes) -ForegroundColor Green
     exit 0
 }
 
 if (Get-ScheduledTask -TaskName 'DSH-BiliSample' -ErrorAction SilentlyContinue) {
-    Disable-ScheduledTask -TaskName 'DSH-BiliSample' | Out-Null
+    if (-not $DryRun) { Disable-ScheduledTask -TaskName 'DSH-BiliSample' | Out-Null }
     Write-Host 'DSH-BiliSample exists but is disabled.'
 }
 
@@ -100,32 +192,72 @@ $settings = New-ScheduledTaskSettingsSet `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 120) `
     -MultipleInstances IgnoreNew
 
+Write-Host ''
+Write-Host 'feature    mode       task'
+Write-Host '---------  ---------  ----'
 foreach ($t in $Tasks) {
+    $state = [string]$Auto[$t.Key]
+    Write-Host ('{0,-9}  {1,-9}  {2}' -f $t.Key, $state, $t.Name)
+    if ($state -eq 'manual') {
+        Remove-TaskSafe $t.Name
+        continue
+    }
+
     $argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Mode {1} -TimeoutMinutes {2}' -f $Runner, $t.Mode, $t.Timeout
+    if ($t.Mode -eq 'backup' -or $t.Mode -eq 'cold') { $argLine = $argLine + ' -Yes' }
     $action = New-ScheduledTaskAction -Execute $PsExe -Argument $argLine -WorkingDirectory $Root
-    if ($t.Name -eq 'DSH-BiliHistory') {
+    if ($t.Cadence -eq 'daily') {
         $trigger = New-ScheduledTaskTrigger -Daily -At $t.Time
     } else {
         $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At $t.Time
     }
+    if ($DryRun) {
+        Write-Host ('  would register ({0} {1})' -f $t.Cadence, $t.Time)
+        continue
+    }
     Register-ScheduledTask -TaskName $t.Name -Action $action -Trigger $trigger `
         -Settings $settings -Principal $principal -Description $t.Desc -Force | Out-Null
-    $info = Get-ScheduledTask -TaskName $t.Name
     $next = (Get-ScheduledTaskInfo -TaskName $t.Name).NextRunTime
-    Write-Host ("registered {0,-16} mode={1,-7} next={2}" -f $info.TaskName, $t.Mode, $next)
+    Write-Host ('  registered, next={0}' -f $next)
 }
 
-if ($Tray) {
-    $Cfg = [System.IO.File]::ReadAllText((Join-Path $Root 'config.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-    $trayName = if ($Cfg.TrayShortcutName) { [string]$Cfg.TrayShortcutName } else { 'bili-tray.lnk' }
-    $startup = [Environment]::GetFolderPath('Startup')
-    $lnk = Join-Path $startup $trayName
-    $sh = New-Object -ComObject WScript.Shell
-    $s = $sh.CreateShortcut($lnk)
-    $s.TargetPath = $PsExe
-    $s.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $Root 'tray.ps1') + '"'
-    $s.WorkingDirectory = $Root
-    $s.Description = 'Bilibili archive tray indicator'
-    $s.Save()
-    Write-Host ("tray shortcut: " + $lnk)
+Write-Host ''
+Write-Host ('startup    {0,-9}  {1}' -f $Auto.Startup, $TrayLnk)
+if ($Auto.Startup -eq 'tray') {
+    if ($DryRun) {
+        Write-Host '  would create the tray startup shortcut'
+    } else {
+        $sh = New-Object -ComObject WScript.Shell
+        $s = $sh.CreateShortcut($TrayLnk)
+        $s.TargetPath = $PsExe
+        $s.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $Root 'tray.ps1') + '"'
+        $s.WorkingDirectory = $Root
+        $s.Description = 'Bilibili archive tray indicator'
+        $s.Save()
+        Write-Host ('  tray shortcut: ' + $TrayLnk)
+    }
+} else {
+    Remove-TrayShortcut
 }
+
+if ($Save -and -not $DryRun) {
+    if (-not $Cfg.PSObject.Properties['Automation']) {
+        $Cfg | Add-Member -NotePropertyName Automation -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+    $Cfg.Automation = [pscustomobject]@{
+        Startup    = $Auto.Startup
+        History    = $Auto.History
+        Favorites  = $Auto.Favorites
+        Follows    = $Auto.Follows
+        Backup     = $Auto.Backup
+        BackupCold = $Auto.BackupCold
+    }
+    $json = $Cfg | ConvertTo-Json -Depth 10
+    [System.IO.File]::WriteAllText($CfgFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ('saved choices to ' + $CfgFile)
+}
+
+Write-Host ''
+Write-Host 'manual runs:'
+Write-Host '  run-task.ps1 -Mode history|fav|follow|backup|cold'
+Write-Host '  or right-click the tray icon.'

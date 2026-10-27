@@ -28,6 +28,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# --- encoding bootstrap -------------------------------------------------------
+# A child PowerShell writes its output as UTF-8 while the parent decodes with
+# the ANSI code page, which is how "access denied" turns into mojibake in an
+# error dialog. Both sides agreeing on UTF-8 avoids that. A hidden process has
+# no console, hence the catch.
+try {
+    $script:OutEncoding = New-Object System.Text.UTF8Encoding($false)
+    [Console]::OutputEncoding = $script:OutEncoding
+    $OutputEncoding = $script:OutEncoding
+} catch { }
+# -----------------------------------------------------------------------------
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 

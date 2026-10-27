@@ -14,6 +14,17 @@
 param([string]$OutDir = '')
 
 $ErrorActionPreference = 'Stop'
+# --- encoding bootstrap -------------------------------------------------------
+# A child PowerShell writes its output as UTF-8 while the parent decodes with
+# the ANSI code page, which is how "access denied" turns into mojibake in an
+# error dialog. Both sides agreeing on UTF-8 avoids that. A hidden process has
+# no console, hence the catch.
+try {
+    $script:OutEncoding = New-Object System.Text.UTF8Encoding($false)
+    [Console]::OutputEncoding = $script:OutEncoding
+    $OutputEncoding = $script:OutEncoding
+} catch { }
+# -----------------------------------------------------------------------------
 $Root = Split-Path -Parent $PSCommandPath
 if (-not $OutDir) { $OutDir = Join-Path $Root 'bin' }
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force -Path $OutDir | Out-Null }
@@ -34,9 +45,9 @@ $uninstallName = 'B' + $prefix + '-' + [char]0x5378 + [char]0x8F7D + '.exe'  # å
 $tmpLauncher = Join-Path $OutDir '_launcher.exe'
 $tmpUninstall = Join-Path $OutDir '_uninstall.exe'
 
-& $csc /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:"$tmpLauncher" (Join-Path $Root 'src\Launcher.cs') (Join-Path $Root 'src\SettingsForm.cs')
+& $csc /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:"$tmpLauncher" (Join-Path $Root 'src\Launcher.cs') (Join-Path $Root 'src\SettingsForm.cs') (Join-Path $Root 'src\UiNotice.cs') (Join-Path $Root 'src\NoticeDialog.cs')
 if ($LASTEXITCODE -ne 0) { throw ('launcher compile failed: ' + $LASTEXITCODE) }
-& $csc /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /out:"$tmpUninstall" (Join-Path $Root 'src\Uninstaller.cs')
+& $csc /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /out:"$tmpUninstall" (Join-Path $Root 'src\Uninstaller.cs') (Join-Path $Root 'src\UiNotice.cs') (Join-Path $Root 'src\NoticeDialog.cs')
 if ($LASTEXITCODE -ne 0) { throw ('uninstaller compile failed: ' + $LASTEXITCODE) }
 
 Move-Item -LiteralPath $tmpLauncher -Destination (Join-Path $OutDir $launcherName) -Force

@@ -1,0 +1,10 @@
+{
+  "targets": [
+    { "mid": 928915, "name": "" }
+  ],
+  "mode": "sample",
+  "limit": 10,
+  "keywords": [],
+  "output": "G:\\B站归档\\导出\\文章",
+  "delayMs": 1500
+}

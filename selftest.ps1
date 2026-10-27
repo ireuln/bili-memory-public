@@ -15,6 +15,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# --- encoding bootstrap -------------------------------------------------------
+# A child PowerShell writes its output as UTF-8 while the parent decodes with
+# the ANSI code page, which is how "access denied" turns into mojibake in an
+# error dialog. Both sides agreeing on UTF-8 avoids that. A hidden process has
+# no console, hence the catch.
+try {
+    $script:OutEncoding = New-Object System.Text.UTF8Encoding($false)
+    [Console]::OutputEncoding = $script:OutEncoding
+    $OutputEncoding = $script:OutEncoding
+} catch { }
+# -----------------------------------------------------------------------------
 if ($RootDir) { $Root = (Resolve-Path $RootDir).Path } else { $Root = Split-Path -Parent $PSCommandPath }
 $PsExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $checks = New-Object System.Collections.ArrayList

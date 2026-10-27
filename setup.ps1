@@ -15,6 +15,8 @@
 param(
     [string]$DataRoot = '',
     [string]$ConfigFile = '',
+    [ValidateSet('zh-CN', 'en-US')]
+    [string]$UiLanguage = '',
     [switch]$Yes,
     [switch]$NoLogin,
     [switch]$NoBackup,
@@ -22,6 +24,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# --- encoding bootstrap -------------------------------------------------------
+# A child PowerShell writes its output as UTF-8 while the parent decodes with
+# the ANSI code page, which is how "access denied" turns into mojibake in an
+# error dialog. Both sides agreeing on UTF-8 avoids that. A hidden process has
+# no console, hence the catch.
+try {
+    $script:OutEncoding = New-Object System.Text.UTF8Encoding($false)
+    [Console]::OutputEncoding = $script:OutEncoding
+    $OutputEncoding = $script:OutEncoding
+} catch { }
+# -----------------------------------------------------------------------------
 $Root = Split-Path -Parent $PSCommandPath
 $PsExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 if (-not $ConfigFile) { $ConfigFile = Join-Path $Root 'config.json' }
@@ -90,6 +103,14 @@ if (-not $DataRoot) {
     $DataRoot = $pick
 }
 Write-Host ("data root: {0}" -f $DataRoot)
+$fullData = [System.IO.Path]::GetFullPath($DataRoot).TrimEnd('\')
+$unsafeDirs = @($env:SystemRoot, $env:USERPROFILE, $env:ProgramFiles, ${env:ProgramFiles(x86)})
+if ($fullData.Length -le 3 -or ($unsafeDirs -contains $fullData) -or
+    $fullData.StartsWith($env:SystemRoot + '\') -or $fullData.StartsWith($env:ProgramFiles + '\')) {
+    Write-Host ('refusing unsafe data folder: ' + $fullData) -ForegroundColor Red
+    Write-Host 'pick a normal folder such as D:\bili-archive.' -ForegroundColor Red
+    exit 2
+}
 
 # ---- 3. config -----------------------------------------------------------
 if ((Test-Path $ConfigFile) -and -not $Force) {
@@ -101,6 +122,18 @@ if (-not (Test-Path $Example)) {
     exit 4
 }
 $cfg = [System.IO.File]::ReadAllText($Example, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+if ($UiLanguage) { $cfg.UiLanguage = $UiLanguage }
+
+# 7-Zip is only needed for backups; find it and record the real path instead of
+# failing later with the template default.
+$sevenCandidates = @([string]$cfg.SevenZip, 'C:\Program Files\7-Zip\7z.exe', 'C:\Program Files (x86)\7-Zip\7z.exe')
+$sevenFound = @($sevenCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1)
+if ($sevenFound.Count -gt 0) {
+    $cfg.SevenZip = $sevenFound[0]
+    Write-Host ("7-Zip   : {0}" -f $sevenFound[0])
+} else {
+    Write-Host '7-Zip   : not found; backups stay unavailable until you install it.' -ForegroundColor Yellow
+}
 $cfg.DataRoot = $DataRoot
 $cfg.BrowserExe = $browser.Path
 if ($cfg.PSObject.Properties['ColdBackup'] -and -not $NoBackup) {
@@ -111,7 +144,12 @@ if ($cfg.PSObject.Properties['ColdBackup'] -and -not $NoBackup) {
         $cfg.BackupTargets = @([pscustomobject]@{ Path = $backupRoot; Kind = 'primary' })
     }
 }
-$json = $cfg | ConvertTo-Json -Depth 8
+# Tray autostart is opt-in: ask once, store the answer in Automation.Startup.
+if ($cfg.PSObject.Properties['Automation']) {
+    $trayAnswer = Ask 'start tray icon at logon? (y/n)' 'n'
+    if ($trayAnswer -match '^y') { $cfg.Automation.Startup = 'tray' } else { $cfg.Automation.Startup = 'none' }
+}
+$json = $cfg | ConvertTo-Json -Depth 10
 $cfgParent = Split-Path -Parent $ConfigFile
 if ($cfgParent -and -not (Test-Path $cfgParent)) { New-Item -ItemType Directory -Force -Path $cfgParent | Out-Null }
 [System.IO.File]::WriteAllText($ConfigFile, $json, (New-Object System.Text.UTF8Encoding($false)))
@@ -146,8 +184,9 @@ Write-Host ''
 Write-Host 'next steps:' -ForegroundColor Cyan
 Write-Host '  1. history once :  powershell -File .\run-task.ps1 -Mode history'
 Write-Host '  2. favorites    :  powershell -File .\run-task.ps1 -Mode fav -TimeoutMinutes 90'
-Write-Host '  3. schedule     :  powershell -File .\register-task.ps1 -Tray'
-Write-Host '  4. tray icon    :  powershell -File .\tray.ps1'
+Write-Host '  3. choose what is scheduled vs manual: edit config.json -> Automation'
+Write-Host '  4. apply choices:  powershell -File .\register-task.ps1 -DryRun   (then without -DryRun)'
+Write-Host '  5. tray icon    :  powershell -File .\tray.ps1   (or set Automation.Startup = "tray")'
 Write-Host ''
 Write-Host 'first-time users: read docs/ (the capability doc) before relying on the output.' -ForegroundColor Cyan
 Write-Host 'setup finished.' -ForegroundColor Green

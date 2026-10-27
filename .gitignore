@@ -34,3 +34,6 @@ desktop.ini
 
 # local secret pattern list (kept out of the repo on purpose)
 .secret-patterns
+
+# local config backups (contain real paths and a password hint)
+config.json.bak*

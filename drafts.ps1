@@ -36,6 +36,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# --- encoding bootstrap -------------------------------------------------------
+# A child PowerShell writes its output as UTF-8 while the parent decodes with
+# the ANSI code page, which is how "access denied" turns into mojibake in an
+# error dialog. Both sides agreeing on UTF-8 avoids that. A hidden process has
+# no console, hence the catch.
+try {
+    $script:OutEncoding = New-Object System.Text.UTF8Encoding($false)
+    [Console]::OutputEncoding = $script:OutEncoding
+    $OutputEncoding = $script:OutEncoding
+} catch { }
+# -----------------------------------------------------------------------------
 
 $Root = Split-Path -Parent $PSCommandPath
 $ConfigFile = Join-Path $Root 'config.json'
@@ -48,6 +59,8 @@ if (-not $Cfg -or -not $Cfg.DataRoot) {
     Write-Host 'ERROR: config.json missing or has no DataRoot.'
     exit 2
 }
+. (Join-Path $Root 'lib\ui-lang.ps1')
+$Cfg = Merge-UiLanguage -Cfg $Cfg -Root $Root
 $DataRoot = [string]$Cfg.DataRoot
 
 function Get-DirName {
