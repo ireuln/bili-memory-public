@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -46,9 +46,30 @@ class SettingsForm : Form
         tabs.TabPages.Add(DiagPage());
         Controls.Add(tabs);
 
+        // Save + status live on the form, not on a tab: the settings that need
+        // saving are on page 2, and a save button you cannot see reads as a
+        // broken window. Layout gets reworked later; this only buys usability.
+        FlowLayoutPanel bottomBar = new FlowLayoutPanel();
+        bottomBar.Dock = DockStyle.Bottom;
+        bottomBar.Height = 48;
+        bottomBar.Padding = new Padding(12, 6, 12, 4);
+        bottomBar.Controls.Add(Btn("保存设置", delegate { SaveSettings(); }));
+        bottomBar.Controls.Add(Btn("应用计划任务", delegate { RunCapture("register-task.ps1", ""); }));
+        Controls.Add(status = NewStatusLabel());
+        Controls.Add(bottomBar);
+
         LoadConfig();
     }
 
+    static Label NewStatusLabel()
+    {
+        Label l = new Label();
+        l.Dock = DockStyle.Bottom;
+        l.Height = 32;
+        l.Text = "就绪";
+        l.Padding = new Padding(8, 6, 8, 0);
+        return l;
+    }
     ProcessStartInfo Psi(string script, string extra)
     {
         string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
@@ -138,6 +159,24 @@ class SettingsForm : Form
         catch (Exception ex) { Error("无法启动 " + script + "：" + ex.Message); }
     }
 
+    static void OpenInNotepad(string path)
+    {
+        try
+        {
+            string name = Path.GetFileName(path);
+            foreach (Process q in Process.GetProcessesByName("notepad"))
+            {
+                try
+                {
+                    string title = q.MainWindowTitle;
+                    if (title != null && title.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) return;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        Process.Start("notepad.exe", path);
+    }
     string Tail(string text, int lines)
     {
         if (string.IsNullOrEmpty(text)) return "";
@@ -207,13 +246,6 @@ class SettingsForm : Form
             if (cfg != null && cfg.ContainsKey("DataRoot")) Process.Start("explorer.exe", (string)cfg["DataRoot"]);
         }));
 
-        status = new Label();
-        status.Dock = DockStyle.Bottom;
-        status.Height = 34;
-        status.Text = "就绪";
-        status.Padding = new Padding(8, 6, 8, 0);
-
-        page.Controls.Add(status);
         page.Controls.Add(top);
         return page;
     }
@@ -256,17 +288,15 @@ class SettingsForm : Form
         actions.Dock = DockStyle.Top;
         actions.Height = 64;
         actions.Padding = new Padding(12, 4, 12, 4);
-        actions.Controls.Add(Btn("保存设置", delegate { SaveSettings(); }));
         actions.Controls.Add(Btn("试听提示音", delegate {
             string m = cbSound.SelectedIndex == 1 ? "system" : (cbSound.SelectedIndex == 2 ? "off" : "soft");
             if (m == "off") { SetStatus("提示音已关闭，试听不会出声。"); return; }
             SetStatus(m == "system" ? "试听：Windows 系统音" : "试听：柔和提示音（低频）");
             UiNotice.Preview(m);
         }));
-        actions.Controls.Add(Btn("应用计划任务", delegate { RunCapture("register-task.ps1", ""); }));
         actions.Controls.Add(Btn("打开 config.json", delegate {
             string f = Path.Combine(root, "config.json");
-            if (File.Exists(f)) Process.Start("notepad.exe", f); else Error("config.json 不存在，请先安装。");
+            if (File.Exists(f)) OpenInNotepad(f); else Error("config.json 不存在，请先安装。");
         }));
 
         Label note = new Label();
@@ -303,7 +333,7 @@ class SettingsForm : Form
         }));
         top.Controls.Add(Btn("打开帮助", delegate {
             string f = Path.Combine(root, "docs", "能力说明.md");
-            if (File.Exists(f)) Process.Start("notepad.exe", f); else Error("帮助文档缺失。");
+            if (File.Exists(f)) OpenInNotepad(f); else Error("帮助文档缺失。");
         }));
         top.Controls.Add(Btn("检查更新", delegate { RunCapture("check-update.ps1", ""); }));
 
@@ -396,9 +426,20 @@ class SettingsForm : Form
             cfg["Sound"] = cbSound.SelectedIndex == 1 ? "system" : (cbSound.SelectedIndex == 2 ? "off" : "soft");
 
             var ser = new JavaScriptSerializer();
+            // Give the UI a frame before touching the disk: a silent pause on
+            // click reads as a freeze, even when the write takes milliseconds.
+            SetStatus("正在保存…");
+            Application.DoEvents();
             File.WriteAllText(Path.Combine(root, "config.json"), ser.Serialize(cfg), new UTF8Encoding(false));
-            SetStatus("设置已保存。点“应用计划任务”生效。");
-            UiNotice.Show("B印象", "设置已保存。\r\n\r\n提示音立即生效；计划任务需点“应用计划任务”；界面语言与日志级别重启托盘后生效。", NoticeKind.Info);
+            SetStatus("设置已保存（提示音立即生效；计划任务需点“应用计划任务”；界面语言与日志级别重启托盘后生效）。");
+            // A one-line status at the bottom is easy to miss, so the title
+            // says it too for a couple of seconds and then goes back.
+            string baseTitle = this.Text;
+            this.Text = baseTitle + "  —  已保存";
+            Timer flash = new Timer();
+            flash.Interval = 2000;
+            flash.Tick += delegate { try { flash.Stop(); flash.Dispose(); this.Text = baseTitle; } catch { } };
+            flash.Start();
         }
         catch (Exception ex) { Error("保存失败：" + ex.Message); }
     }

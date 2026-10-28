@@ -1,4 +1,4 @@
-#requires -version 5.1
+﻿#requires -version 5.1
 <#
   Read-only update check. It does NOT download or replace anything.
 
@@ -27,13 +27,13 @@ try {
 # -----------------------------------------------------------------------------
 $Root = Split-Path -Parent $PSCommandPath
 $InfoFile = Join-Path $Root 'version.json'
-if (-not (Test-Path $InfoFile)) { if (-not $Quiet) { Write-Host 'version.json missing.' }; exit 2 }
+if (-not (Test-Path $InfoFile)) { if (-not $Quiet) { Write-Host '缺少 version.json，无法检查更新。' }; exit 2 }
 $Info = [System.IO.File]::ReadAllText($InfoFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 
 $current = [string]$Info.version
 $repoUrl = [string]$Info.repo
 $m = [regex]::Match($repoUrl, 'github\.com/([^/]+)/([^/#]+)')
-if (-not $m.Success) { if (-not $Quiet) { Write-Host 'repo URL in version.json is not a GitHub URL.' }; exit 2 }
+if (-not $m.Success) { if (-not $Quiet) { Write-Host 'version.json 里的 repo 不是 GitHub 地址。' }; exit 2 }
 $api = 'https://api.github.com/repos/' + $m.Groups[1].Value + '/' + $m.Groups[2].Value + '/releases/latest'
 
 $headers = @{ 'User-Agent' = 'bili-memory-update-check'; 'Accept' = 'application/vnd.github+json' }
@@ -41,8 +41,8 @@ try {
     $release = Invoke-RestMethod -Uri $api -Headers $headers -TimeoutSec 20
 } catch {
     if (-not $Quiet) {
-        Write-Host ('update check unavailable: ' + $_.Exception.Message) -ForegroundColor Yellow
-        Write-Host ('repo: ' + $repoUrl + '  (not published yet?)')
+        Write-Host ('检查更新失败：' + $_.Exception.Message) -ForegroundColor Yellow
+        Write-Host ('仓库地址：' + $repoUrl)
     }
     exit 2
 }
@@ -57,12 +57,12 @@ if ($Quiet) {
     if ($newer) { exit 1 } else { exit 0 }
 }
 
-Write-Host ('current : ' + $current)
-Write-Host ('latest  : ' + $latest)
+Write-Host ('当前版本：' + $current)
+Write-Host ('最新版本：' + $latest)
 if ($newer) {
-    Write-Host ('newer release: ' + $release.html_url) -ForegroundColor Green
-    Write-Host 'download it, close the tray, replace the scripts, keep config.json and DataRoot.'
+    Write-Host ('发现新版本：' + $release.html_url) -ForegroundColor Green
+    Write-Host '先退出托盘，替换脚本即可；config.json 和数据目录不用动。'
     exit 1
 }
-Write-Host 'up to date.' -ForegroundColor Green
+Write-Host '已是最新版本。' -ForegroundColor Green
 exit 0

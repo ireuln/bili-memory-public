@@ -40,3 +40,7 @@ desktop.ini
 
 # local config backups (contain real paths and a password hint)
 config.json.bak*
+
+out/
+status-*.json
+

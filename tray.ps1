@@ -355,6 +355,29 @@ function Update-Tray {
     $script:lastRunning = $nowRunning
     if (-not $s) { Set-TrayColor 'grey' ($TxtOk + ': ' + $TxtUnknown); return }
     $state = [string]$s.state
+    # Speak up once when a run ends badly: otherwise the only clue is a red
+    # icon, and a failed collect looks exactly like "nothing happened".
+    # Dedupe by the run's start stamp, not by state: two failures in a row are
+    # fail -> fail, and a transition check would swallow the second one.
+    $failStamp = [string]$s.started
+    if ($state -ne 'ok' -and $state -ne 'running' -and $failStamp -and $script:lastFailStamp -ne $failStamp) {
+        if (Get-Command Show-Notice -ErrorAction SilentlyContinue) {
+            # The stored message is a log tail ("ts [INFO] ... | ts [ERROR] ...").
+            # Show the last ERROR line only and translate the codes we know: a
+            # wall of log text reads like a crash, not like a reason.
+            $raw = [string]$s.message
+            $brief = ''
+            foreach ($ln in ($raw -split '\|')) { if ($ln -match '\[ERROR\]') { $brief = $ln.Trim() } }
+            if (-not $brief) { $brief = $raw }
+            if ($brief -match 'not_logged_in|code=-101') { $brief = '没有登录：先用浏览器登录 B 站，再点一次采集。' }
+            elseif ($brief -match 'timeout') { $brief = '超时：这次采集没有在限定时间内完成。' }
+            elseif ($brief.Length -gt 120) { $brief = $brief.Substring(0, 120) + '…' }
+            if (-not $brief) { $brief = '这次采集没有成功，详情见日志。' }
+            Show-Notice '采集失败' $brief 'info'
+            $script:lastFailStamp = $failStamp
+        }
+    }
+    $script:lastState = $state
     if ($state -eq 'running') {
         Set-TrayColor 'amber' ($TxtOk + ': ' + $TxtRunning)
     } elseif ($state -eq 'ok') {
@@ -601,12 +624,29 @@ function Show-DataPopup {
     $f.Height = $h
     $f.BackColor = [System.Drawing.Color]::FromArgb(26, 19, 42)
 
-    $cursor = [System.Windows.Forms.Cursor]::Position
-    $area = [System.Windows.Forms.Screen]::FromPoint($cursor).WorkingArea
-    $x = $cursor.X - [int]($w / 2)
-    if ($x -lt $area.Left + 8) { $x = $area.Left + 8 }
-    if ($x + $w -gt $area.Right - 8) { $x = $area.Right - $w - 8 }
-    $y = $area.Bottom - $h - 10
+    # Place the card against whichever edge holds the taskbar, so it lands next
+    # to the tray icon for a bottom bar and for a vertical/horizontal one alike.
+    $scr = [System.Windows.Forms.Screen]::PrimaryScreen
+    $wa = $scr.WorkingArea
+    $bd = $scr.Bounds
+    $margin = 12
+    if ($wa.Right -lt $bd.Right) {            # vertical bar on the right
+        $x = $wa.Right - $w - $margin
+        $y = $wa.Bottom - $h - $margin
+    } elseif ($wa.Left -gt $bd.Left) {        # vertical bar on the left
+        $x = $wa.Left + $margin
+        $y = $wa.Bottom - $h - $margin
+    } elseif ($wa.Top -gt $bd.Top) {          # bar at the top
+        $x = $wa.Right - $w - $margin
+        $y = $wa.Top + $margin
+    } else {                                  # bar at the bottom (default)
+        $x = $wa.Right - $w - $margin
+        $y = $wa.Bottom - $h - $margin
+    }
+    if ($x -lt $wa.Left + 8) { $x = $wa.Left + 8 }
+    if ($y -lt $wa.Top + 8) { $y = $wa.Top + 8 }
+    if ($x + $w -gt $wa.Right - 4) { $x = $wa.Right - $w - 4 }
+    if ($y + $h -gt $wa.Bottom - 4) { $y = $wa.Bottom - $h - 4 }
     $f.Left = $x
     $f.Top = $y
 
@@ -872,7 +912,18 @@ function Open-SettingsGui {
         Where-Object { $_.Name -notlike '*-*' } |
         Sort-Object Length -Descending |
         Select-Object -First 1
-    if ($exe) { Start-Process -FilePath $exe.FullName -ArgumentList '-settings'; return }
+    if ($exe) {
+        # Launch without the shell: Start-Process goes through Explorer, which
+        # raises "the publisher could not be verified" for an unsigned exe and
+        # turns a cancelled prompt into "the operation was canceled by the user".
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $exe.FullName
+        $psi.Arguments = '-settings'
+        $psi.WorkingDirectory = $Root
+        $psi.UseShellExecute = $false
+        [void][System.Diagnostics.Process]::Start($psi)
+        return
+    }
     Show-Notice $MenuSettings ('找不到启动器：' + (Join-Path $Root 'setup.ps1')) 'warn'
     Start-ScriptVisible 'setup.ps1'
 }
@@ -883,8 +934,42 @@ function Open-HelpDoc {
         (Join-Path $Root 'docs\README.md'),
         (Join-Path $Root 'README.md')
     )
-    foreach ($c in $candidates) { if (Test-Path -LiteralPath $c) { Start-Process notepad.exe $c; return } }
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath $c) {
+            $name = [System.IO.Path]::GetFileName($c)
+            # Clicking help twice must reuse the window that is already open
+            # instead of stacking a second Notepad on top of the first.
+            $open = @(Get-Process notepad -ErrorAction SilentlyContinue |
+                      Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle.Contains($name) })
+            if ($open.Count -eq 0) { Start-Process notepad.exe $c }
+            return
+        }
+    }
     Start-Process explorer.exe (Join-Path $Root 'docs')
+}
+
+function Invoke-ScriptCaptured {
+    # Menu items that report a result (update check) run hidden and end in a
+    # dialog: a bare console full of script output is unreadable for the user.
+    param([string]$Script, [string]$Title, [string]$Extra = '')
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $ps
+    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Root $Script) + '"'
+    if ($Extra) { $psi.Arguments = $psi.Arguments + ' ' + $Extra }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $psi.WorkingDirectory = $Root
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $stdout = $p.StandardOutput.ReadToEnd()
+    $stderr = $p.StandardError.ReadToEnd()
+    $p.WaitForExit()
+    $text = (($stdout + "`r`n" + $stderr) -split "`r?`n" | Where-Object { $_.Trim() }) -join "`r`n"
+    if (-not $text) { $text = '（脚本没有输出）' }
+    $kind = if ($p.ExitCode -eq 0) { 'info' } else { 'warn' }
+    Show-Notice $Title $text $kind
 }
 
 function Open-LatestLog {
@@ -925,7 +1010,15 @@ $miOpen.add_Click({
 $miLog.add_Click({ Invoke-Safe { Open-LatestLog } $MenuLog })
 $miHelp.add_Click({ Invoke-Safe { Open-HelpDoc } $MenuHelp })
 $miSettings.add_Click({ Invoke-Safe { Open-SettingsGui } $MenuSettings })
-$miUpdate.add_Click({ Invoke-Safe { Start-ScriptVisible 'check-update.ps1' } $MenuUpdate })
+$miUpdate.add_Click({
+    Invoke-Safe {
+        if (-not (Test-Path (Join-Path $Root 'version.json'))) {
+            Show-Notice $MenuUpdate '缺少 version.json，无法检查更新。' 'warn'
+            return
+        }
+        Invoke-ScriptCaptured 'check-update.ps1' $MenuUpdate
+    } $MenuUpdate
+})
 $miExit.add_Click({
     try { Write-AppLog -Cfg $Cfg -Root $Root -Level info -Message 'tray exit' } catch { }
     if ($script:popup -and -not $script:popup.IsDisposed) { $script:popup.Close() }
@@ -977,7 +1070,7 @@ function Start-Run {
 }
 
 $statusTimer = New-Object System.Windows.Forms.Timer
-$statusTimer.Interval = 15000
+$statusTimer.Interval = 5000
 $statusTimer.add_Tick({ Update-Tray })
 $statusTimer.Start()
 
