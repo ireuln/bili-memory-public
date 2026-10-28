@@ -3,14 +3,6 @@
   Uninstall helper: shows the exact scope first, then removes only what you
   confirm. Nothing is deleted by default except the automation entries.
 
-  Scenarios:
-    A. tried it, did not like it, want everything gone
-       .\uninstall.ps1 -RemoveData -RemoveBackups
-    B. used it for a while, want to remove the tool but keep backups
-       .\uninstall.ps1                 (data/backups kept unless you say yes)
-    C. just stop the automation, keep everything
-       .\register-task.ps1 -Unregister
-
   Modes:
     .\uninstall.ps1 -Check     report scope + leftovers, change nothing
     .\uninstall.ps1 -DryRun    show the plan, change nothing
@@ -31,16 +23,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 # --- encoding bootstrap -------------------------------------------------------
-# A child PowerShell writes its output as UTF-8 while the parent decodes with
-# the ANSI code page, which is how "access denied" turns into mojibake in an
-# error dialog. Both sides agreeing on UTF-8 avoids that. A hidden process has
-# no console, hence the catch.
 try {
     $script:OutEncoding = New-Object System.Text.UTF8Encoding($false)
     [Console]::OutputEncoding = $script:OutEncoding
     $OutputEncoding = $script:OutEncoding
     try { $Host.UI.RawUI.WindowTitle = 'B印象 - 卸载' } catch { }
-    # Wider window so long paths do not wrap mid-token. Ignored when hidden.
     try {
         $bs = $Host.UI.RawUI.BufferSize
         if ($bs.Width -lt 110) { $bs.Width = 110; $Host.UI.RawUI.BufferSize = $bs }
@@ -95,17 +82,25 @@ function Get-SizeText {
     } catch { return '?' }
 }
 
+function Write-Rule {
+    param([string]$Color = 'DarkGray')
+    Write-Host ('  ' + ('-' * 62)) -ForegroundColor $Color
+}
+
 function Write-Head {
-    param([string]$Text, [string]$Color = 'Cyan')
+    param([string]$Title, [string]$Note = '', [string]$Color = 'Cyan')
     Write-Host ''
-    Write-Host ('  ' + $Text) -ForegroundColor $Color
-    Write-Host ('  ' + ('-' * 46)) -ForegroundColor DarkGray
+    Write-Host ('  ' + $Title) -ForegroundColor $Color
+    if ($Note) { Write-Host ('  ' + $Note) -ForegroundColor DarkGray }
+    Write-Rule
 }
 
 function Write-Item {
-    param([string]$Tag, [string]$Text, [string]$Detail = '', [string]$Color = 'Gray')
-    Write-Host ('    [' + $Tag + '] ' + $Text) -ForegroundColor $Color
-    if ($Detail) { Write-Host ('          ' + $Detail) -ForegroundColor DarkGray }
+    param([string]$Title, [string]$Detail = '', [string[]]$Lines = @(), [string]$Color = 'Gray')
+    Write-Host ''
+    Write-Host ('    ' + $Title) -ForegroundColor $Color
+    if ($Detail) { Write-Host ('    ' + $Detail) -ForegroundColor DarkGray }
+    foreach ($l in $Lines) { Write-Host ('    ' + $l) -ForegroundColor DarkGray }
 }
 
 function Get-ArchiveFiles {
@@ -131,36 +126,63 @@ $toolSize = Get-SizeText $Root
 # ------------------------------------------------------------------ scope
 Write-Host ''
 Write-Host '  B 印 象 · 卸 载' -ForegroundColor White
-Write-Host '  先看清楚要删什么，再动手。' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  这个窗口只做三件事：' -ForegroundColor Gray
+Write-Host '    1. 停掉每天的自动采集（计划任务和托盘）' -ForegroundColor Gray
+Write-Host '    2. 删掉开机启动和桌面上的快捷方式' -ForegroundColor Gray
+Write-Host '    3. 按你的选择，删数据目录和备份包（默认都保留）' -ForegroundColor Gray
+Write-Host ''
+Write-Host '  工具目录本身不会被删，最后会告诉你路径和里面还剩什么。' -ForegroundColor Gray
 
-Write-Head 'A. 会删除（不需要你确认）' 'Green'
-Write-Item '任务' ('计划任务 DSH-Bili* 共 ' + $taskLeft.Count + ' 条')
-Write-Item '启动' '开机启动的托盘链接' $TrayLnk
-Write-Item '桌面' '桌面上的“最新备份”快捷方式' $DesktopLnk
-Write-Item '临时' ('卸载临时目录 ' + $tempDirs.Count + ' 个')
+Write-Head 'A · 会自动删除' '不用你确认，都是入口和临时文件。' 'Green'
 
-Write-Head 'B. 需要你选择（默认保留）' 'Yellow'
-if ($DataRoot) {
-    Write-Item '1' ('数据目录 ' + $dataSize) ($DataRoot + '   含登录态，删了要重新扫码')
-} else {
-    Write-Item '1' '数据目录' '（配置里没有 DataRoot）'
-}
+Write-Item ('计划任务  ' + $taskLeft.Count + ' 条') `
+    '每天 04:00 自动采集用的定时任务。' `
+    @('删掉后不会再自动跑；你的数据不受影响。')
+
+Write-Item ('开机启动  ' + $(if (Test-Path $TrayLnk) { '有' } else { '没有' })) `
+    $TrayLnk `
+    @('登录 Windows 时自动起托盘图标。', '删掉后想用托盘就自己双击 B印象.exe。')
+
+Write-Item ('桌面快捷方式  ' + $(if (Test-Path $DesktopLnk) { '有' } else { '没有' })) `
+    $DesktopLnk `
+    @('指向最新备份的入口。', '删掉不影响备份文件本身。')
+
+Write-Item ('临时文件  ' + $tempDirs.Count + ' 个') `
+    '%TEMP% 里 bili-pkg-* / bili-cold-* 目录' `
+    @('打包、冷备份时留下的中间文件，删了不影响任何数据。')
+
+Write-Head 'B · 要你决定' '默认保留。想删就输入 y，直接回车跳过。' 'Yellow'
+
+Write-Item ('[1] 数据目录  ' + $dataSize) `
+    $(if ($DataRoot) { $DataRoot } else { '（配置里没有 DataRoot）' }) `
+    @('里面是观看记录、收藏、封面、关注，以及浏览器登录态。',
+      '删掉不可恢复；登录态也一起没，下次要重新扫码。',
+      '想保留历史但换机器，选 n，再把整个目录拷走。') 'White'
+
 if ($archiveFiles.Count -gt 0) {
-    Write-Item '2' ('备份包 ' + $archiveFiles.Count + ' 个文件 / ' + (Format-Size $archiveBytes)) '只删 .7z/.zip 文件，备份文件夹保留'
+    Write-Item ('[2] 备份包  ' + $archiveFiles.Count + ' 个文件 / ' + (Format-Size $archiveBytes)) `
+        '只删 bili-archive-YYYYMMDD-HHMM.7z/zip 这些文件，所在文件夹保留。' `
+        @('如果这些包是你唯一的备份，删掉就真没了。',
+          '有冷备份或者网盘副本时，删掉比较省空间。') 'White'
 } else {
-    Write-Item '2' '备份包' '（没有找到 bili-archive-*.7z/zip）'
+    Write-Item '[2] 备份包  没有找到' `
+        '备份目录里没有 bili-archive-*.7z / *.zip。' `
+        @('如果你改过备份路径，这一项就看不到旧包。') 'White'
 }
 
-Write-Head 'C. 不会自动删（留给你自己确认）' 'DarkGray'
-Write-Item '工具' ('工具目录 ' + $toolSize) ($Root + '   含 config.json、备份密码提示')
-Write-Item '数据' '数据目录里的图片/记录' '选 [1] 才会删；不选就一直留着'
+Write-Head 'C · 不会自动删' '这些留给你自己决定，脚本不碰。' 'DarkGray'
+
+Write-Item ('工具目录  ' + $toolSize) `
+    $Root `
+    @('里面有脚本、config.json、备份密码提示。',
+      '所以不由脚本代删——你确认没有要留的东西后，手动删这个文件夹即可。')
 
 # ------------------------------------------------------------------ checks
 $doData = [bool]$RemoveData
 $doBackups = [bool]$RemoveBackups
 $blocked = $false
 
-# A collector/backup may still be writing. Never delete DataRoot underneath it.
 $activeRuns = @()
 try {
     $escRoot = [regex]::Escape($Root)
@@ -174,65 +196,80 @@ try {
 $lockFile = Join-Path $Root 'run.lock'
 if ($activeRuns.Count -gt 0 -or (Test-Path $lockFile)) {
     Write-Host ''
-    Write-Host '  ! 检测到采集/备份可能正在运行，数据目录先保留。' -ForegroundColor Yellow
-    foreach ($p in $activeRuns) { Write-Host ('      pid ' + $p.ProcessId) -ForegroundColor DarkGray }
-    if (Test-Path $lockFile) { Write-Host ('      锁文件 ' + $lockFile) -ForegroundColor DarkGray }
+    Write-Host '  ! 有采集或备份正在跑，数据目录这次先保留。' -ForegroundColor Yellow
+    foreach ($p in $activeRuns) { Write-Host ('    pid ' + $p.ProcessId) -ForegroundColor DarkGray }
+    if (Test-Path $lockFile) { Write-Host ('    锁文件 ' + $lockFile) -ForegroundColor DarkGray }
     Write-Host '    等它跑完再执行一次卸载即可。' -ForegroundColor Yellow
     if ($doData) { $doData = $false; $blocked = $true }
 }
 
 if ($Check) {
-    Write-Head '残留检查（只读，什么都没改）'
+    Write-Head '残留检查' '只读，什么都没改。'
     Write-Host ('    计划任务  ' + $(if ($taskLeft.Count) { ($taskLeft | ForEach-Object { $_.TaskName }) -join ', ' } else { '无' }))
     Write-Host ('    启动链接  ' + $(if (Test-Path $TrayLnk) { '在' } else { '无' }))
     Write-Host ('    桌面链接  ' + $(if (Test-Path $DesktopLnk) { '在' } else { '无' }))
     Write-Host ('    数据目录  ' + $(if ($DataRoot -and (Test-Path $DataRoot)) { '在' } else { '无' }))
     Write-Host ('    备份包    ' + $archiveFiles.Count + ' 个')
+    Write-Host ''
     exit 0
 }
 
 # ------------------------------------------------------------------ choices
 if (-not $Yes -and -not $DryRun) {
+    Write-Head '请选择' '输入 y 表示删除，直接回车表示保留。' 'Yellow'
     Write-Host ''
     if ($DataRoot) {
-        $a = Read-Host ('  删除 [1] 数据目录？' + $DataRoot + '  [y/N]')
+        $a = Read-Host ('    删除 [1] 数据目录（' + $dataSize + '）？[y/N]')
         if ($a -match '^[yY]') { $doData = $true }
     }
     if ($archiveFiles.Count -gt 0) {
-        $a = Read-Host ('  删除 [2] ' + $archiveFiles.Count + ' 个备份包？文件夹保留  [y/N]')
+        $a = Read-Host ('    删除 [2] ' + $archiveFiles.Count + ' 个备份包（' + (Format-Size $archiveBytes) + '）？[y/N]')
         if ($a -match '^[yY]') { $doBackups = $true }
     }
 }
 
 if ($DryRun) {
-    Write-Head '试运行（什么都没改）' 'Yellow'
-    Write-Host ('    数据目录  ' + $(if ($doData) { '删除' } else { '保留' }))
-    Write-Host ('    备份包    ' + $(if ($doBackups) { '删除文件' } else { '保留' }))
-    Write-Host ('    计划任务  ' + $taskLeft.Count + ' 条、启动/桌面链接、' + $tempDirs.Count + ' 个临时目录')
-    if ($blocked) { Write-Host '    注意：数据目录因为检测到运行中的任务没有列入删除。' -ForegroundColor Yellow }
+    Write-Head '试运行' '什么都没改。'
+    Write-Host ('    数据目录  ' + $(if ($doData) { '会删除' } else { '保留' }))
+    Write-Host ('    备份包    ' + $(if ($doBackups) { '会删除文件' } else { '保留' }))
+    Write-Host ('    计划任务  ' + $taskLeft.Count + ' 条、启动/桌面链接、' + $tempDirs.Count + ' 个临时目录 会清理')
+    if ($blocked) { Write-Host '    注意：检测到运行中的任务，数据目录没有列入删除。' -ForegroundColor Yellow }
+    Write-Host ''
     exit 0
 }
 
 if (-not $Yes) {
+    $plan = @()
+    if ($doData) { $plan += '数据目录' }
+    if ($doBackups) { $plan += ($archiveFiles.Count.ToString() + ' 个备份包') }
+    if ($plan.Count -eq 0) { $plan = @('只清理入口和临时文件（数据和备份都保留）') }
+    Write-Head '最后确认' '这一步不可恢复。' 'Yellow'
+    Write-Host ('    将要删除：' + ($plan -join '、')) -ForegroundColor Yellow
     Write-Host ''
-    Write-Host '  上面 [1][2] 的删除不可恢复。' -ForegroundColor Yellow
-    $confirm = Read-Host '  确认执行请输入 DELETE（大写），直接回车取消'
+    $confirm = Read-Host '    确认执行请输入 DELETE（大写），直接回车取消'
     if ($confirm -ne 'DELETE') {
+        Write-Host ''
         Write-Host '  已取消，什么都没改。' -ForegroundColor DarkGray
+        Write-Host ''
         exit 1
     }
 }
 
 # ------------------------------------------------------------------ actions
-Write-Head '开始执行' 'Cyan'
-Write-Host '  停止托盘进程（如果在跑）…' -ForegroundColor DarkGray
+Write-Head '开始执行' '按顺序处理，每步都会报告结果。' 'Cyan'
+
+Write-Host ''
+Write-Host '  · 停止托盘进程' -ForegroundColor DarkGray
 $trayProcs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -and $_.CommandLine -like ('*' + (Join-Path $Root 'tray.ps1') + '*') })
+$stopped = 0
 foreach ($p in $trayProcs) {
-    try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; Write-Host ('    已停止 pid ' + $p.ProcessId) } catch { }
+    try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; $stopped++ } catch { }
 }
+if ($stopped -gt 0) { Write-Host ('    已停止 ' + $stopped + ' 个') } else { Write-Host '    没在跑' -ForegroundColor DarkGray }
 
-Write-Host '  删除计划任务…' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  · 删除计划任务' -ForegroundColor DarkGray
 $removedTasks = 0
 foreach ($name in $TaskNames) {
     if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
@@ -243,7 +280,8 @@ foreach ($name in $TaskNames) {
 }
 if ($removedTasks -eq 0) { Write-Host '    本来就没有' -ForegroundColor DarkGray }
 
-Write-Host '  删除快捷方式…' -ForegroundColor DarkGray
+Write-Host ''
+Write-Host '  · 删除快捷方式' -ForegroundColor DarkGray
 $removedLinks = 0
 foreach ($lnk in @($TrayLnk, $DesktopLnk)) {
     if (Test-Path $lnk) { Remove-Item $lnk -Force; Write-Host ('    已删除 ' + (Split-Path $lnk -Leaf)); $removedLinks++ }
@@ -251,12 +289,14 @@ foreach ($lnk in @($TrayLnk, $DesktopLnk)) {
 if ($removedLinks -eq 0) { Write-Host '    本来就没有' -ForegroundColor DarkGray }
 
 if ($tempDirs.Count -gt 0) {
-    Write-Host '  清理临时目录…' -ForegroundColor DarkGray
+    Write-Host ''
+    Write-Host '  · 清理临时文件' -ForegroundColor DarkGray
     foreach ($d in $tempDirs) {
         try { Remove-Item $d.FullName -Recurse -Force; Write-Host ('    已删除 ' + $d.Name) } catch { }
     }
 }
 
+Write-Host ''
 if ($doData -and $DataRoot) {
     $full = [System.IO.Path]::GetFullPath($DataRoot).TrimEnd('\')
     $toolFull = [System.IO.Path]::GetFullPath($Root).TrimEnd('\')
@@ -264,38 +304,41 @@ if ($doData -and $DataRoot) {
     $unsafe = @($env:SystemRoot, $env:USERPROFILE, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA, $env:APPDATA)
     if ($rootOfDrive -or ($unsafe -contains $full) -or $full -eq $toolFull -or $toolFull.StartsWith($full + '\')) {
         Write-Host ('  拒绝删除不安全路径：' + $full) -ForegroundColor Red
+        Write-Host '  数据目录可能指到了系统目录或工具目录，已停止。' -ForegroundColor Red
         exit 3
     }
     if (Test-Path $full) {
-        Write-Host ('  删除数据目录 ' + $dataSize + ' …') -ForegroundColor DarkGray
+        Write-Host ('  · 删除数据目录（' + $dataSize + '）') -ForegroundColor DarkGray
         Remove-Item -LiteralPath $full -Recurse -Force
         Write-Host ('    已删除 ' + $full)
     }
 } elseif ($DataRoot) {
-    Write-Host ('  数据目录已保留：' + $DataRoot) -ForegroundColor DarkGray
+    Write-Host ('  · 数据目录保留：' + $DataRoot) -ForegroundColor DarkGray
 }
 
 if ($doBackups) {
-    Write-Host '  删除备份包…' -ForegroundColor DarkGray
+    Write-Host ''
+    Write-Host '  · 删除备份包' -ForegroundColor DarkGray
     foreach ($f in $archiveFiles) {
         try { Remove-Item -LiteralPath $f.FullName -Force; Write-Host ('    已删除 ' + $f.Name) } catch { }
     }
 } elseif ($archiveFiles.Count -gt 0) {
-    Write-Host ('  备份包已保留：' + $archiveFiles.Count + ' 个（' + (Format-Size $archiveBytes) + '）') -ForegroundColor DarkGray
+    Write-Host ''
+    Write-Host ('  · 备份包保留：' + $archiveFiles.Count + ' 个（' + (Format-Size $archiveBytes) + '）') -ForegroundColor DarkGray
 }
 
 # ------------------------------------------------------------------ result
 $taskAfter = @(Get-ScheduledTask -TaskName 'DSH-Bili*' -ErrorAction SilentlyContinue)
-Write-Head '完成' 'Green'
-Write-Host ('    计划任务剩余  ' + $(if ($taskAfter.Count) { ($taskAfter | ForEach-Object { $_.TaskName }) -join ', ' } else { '0（干净）' }))
-Write-Host ('    启动链接      ' + $(if (Test-Path $TrayLnk) { '仍在' } else { '已清除' }))
-Write-Host ('    桌面链接      ' + $(if (Test-Path $DesktopLnk) { '仍在' } else { '已清除' }))
-Write-Host ('    数据目录      ' + $(if ($DataRoot -and (Test-Path $DataRoot)) { '仍在' } else { '已清除' }))
-Write-Host ('    备份包        ' + @(Get-ArchiveFiles).Count + ' 个')
+Write-Head '完成' '下面是删除后的实际状态。' 'Green'
+Write-Host ('    计划任务    ' + $(if ($taskAfter.Count) { ($taskAfter | ForEach-Object { $_.TaskName }) -join ', ' } else { '0 条（干净）' }))
+Write-Host ('    启动链接    ' + $(if (Test-Path $TrayLnk) { '还在' } else { '已清除' }))
+Write-Host ('    桌面链接    ' + $(if (Test-Path $DesktopLnk) { '还在' } else { '已清除' }))
+Write-Host ('    数据目录    ' + $(if ($DataRoot -and (Test-Path $DataRoot)) { '还在（' + $dataSize + '）' } else { '已清除' }))
+Write-Host ('    备份包      ' + @(Get-ArchiveFiles).Count + ' 个')
 Write-Host ''
-Write-Host '  最后一步：手动删除工具目录' -ForegroundColor Yellow
+Write-Host '  还剩一步：手动删掉工具目录' -ForegroundColor Yellow
 Write-Host ('    ' + $Root) -ForegroundColor Yellow
-Write-Host '  里面还有 config.json 和备份密码提示，所以不由脚本代删。' -ForegroundColor DarkGray
+Write-Host '  里面还有 config.json 和备份密码提示，所以没让脚本代删。' -ForegroundColor DarkGray
 Write-Host ''
 
 if (-not $NoPause) {
