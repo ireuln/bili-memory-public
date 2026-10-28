@@ -380,20 +380,34 @@ try {
     $candidates = @()
     if ($data.dash -and $data.dash.video) {
         foreach ($v in $data.dash.video) {
+            $vHost = ''
+            try { $vHost = ([uri][string]$v.baseUrl).Host } catch { }
             $candidates += [pscustomobject]@{
                 kind  = 'video'
                 qn    = [int]$v.id
                 codec = [string]$v.codecs
                 size  = [int64]($v.bandwidth / 8)
+                width = [int]$v.width
+                height = [int]$v.height
+                fps   = [double]$v.frameRate
+                kbps  = [int64]($v.bandwidth / 1000)
+                host  = $vHost
                 url   = [string]$v.baseUrl
             }
         }
         foreach ($a in $data.dash.audio) {
+            $aHost = ''
+            try { $aHost = ([uri][string]$a.baseUrl).Host } catch { }
             $candidates += [pscustomobject]@{
                 kind  = 'audio'
                 qn    = [int]$a.id
                 codec = [string]$a.codecs
                 size  = [int64]($a.bandwidth / 8)
+                width = 0
+                height = 0
+                fps   = 0
+                kbps  = [int64]($a.bandwidth / 1000)
+                host  = $aHost
                 url   = [string]$a.baseUrl
             }
         }
@@ -406,6 +420,11 @@ try {
                 qn    = [int]$data.quality
                 codec = [string]$data.format
                 size  = [int64]$d.size
+                width = 0
+                height = 0
+                fps   = 0
+                kbps  = 0
+                host  = ''
                 url   = [string]$d.url
             }
             $i++
@@ -423,14 +442,21 @@ try {
     if ($ListOnly) {
         Write-Host ''
         $candidates | ForEach-Object {
+            $res = ''
+            if ($_.width -gt 0) { $res = ([string]$_.width + 'x' + [string]$_.height) }
+            $fpsText = ''
+            if ($_.fps -gt 0) { $fpsText = $_.fps.ToString('0.###') }
             [pscustomobject]@{
                 kind  = $_.kind
                 qn    = $_.qn
+                res   = $res
+                fps   = $fpsText
                 codec = $_.codec
-                sizeMB = [math]::Round($_.size / 1MB, 2)
-                urlLen = $_.url.Length
+                kbps  = $_.kbps
+                'MB/s' = [math]::Round($_.size / 1MB, 2)
+                host  = $_.host
             }
-        } | Format-Table -AutoSize | Out-String -Width 140
+        } | Format-Table -AutoSize | Out-String -Width 180
         exit 0
     }
 
