@@ -4,6 +4,15 @@
 
 ### 新增
 
+- `content-write.ps1`（**仅本地，不进发布包**）：内容层写入侧。把下载器给你的 `.srt` /
+  `.vtt` / `.ass`、弹幕 `.xml`、封面/截图，按 `docs/内容层.md` 规范化进
+  `<DataRoot>\content\<BV>\`。`meta.json` 通过 `query.ps1` 取数（不另建元数据源）；
+  弹幕只留 `per_minute` 与 `hot`（≤20 条），不存全量 XML。**不联网、不删除、永不碰
+  `notes.json`**；`-DryRun` 只列计划，`-Validate` 按契约体检现有内容层（含
+  `per_minute` 长度 = `ceil(duration/60)`、JPEG 魔数、目录名 BV 格式）。
+  自测 `tools\content-writer-smoke.ps1` 51 项：合成素材 + 真实归档元数据 + 临时数据根，
+  并断言真实归档的 `content\` 始终没有被创建。
+
 - `mcp/server.ps1`：MCP stdio 服务（单文件、零依赖、纯 PowerShell 5.1），把 `query.ps1` /
   `report.ps1` 包成三个只读工具（`bili_query` / `bili_report` / `bili_content_stats`）。
   **不重写查询语义**：按白名单拼参数、`powershell.exe -File` 调原脚本、退出码 0 的 stdout
