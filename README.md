@@ -188,6 +188,21 @@ powershell.exe ... -File .\register-task.ps1 -Sampling off   # 关掉
 - 默认保留 5 份，超出删最旧
 - 桌面自动生成"最新备份"快捷方式
 
+## 体检与恢复
+
+采集和备份之外还有两个只读入口，回答"归档还健康吗""这份备份能用吗"：
+
+```powershell
+powershell.exe ... -File .\doctor.ps1                 # 全库体检
+powershell.exe ... -File .\doctor.ps1 -Json           # 同样内容，机器可读
+powershell.exe ... -File .\restore.ps1 -VerifyOnly    # 只测最新备份，不解压
+powershell.exe ... -File .\restore.ps1 -CompareLive   # 解压到临时目录并核对条数
+```
+
+- `doctor.ps1` 不写任何文件：检查配置、jsonl 解析、字段、重复、月份、孤儿详情、封面、备份年龄、磁盘空间与采集日志，按 OK / WARN / ERROR 分级；出现 ERROR 时退出码为 1
+- `restore.ps1` **从不写 `DataRoot`**：解压到临时目录，按包内 `MANIFEST.json` 逐文件核对大小与 SHA-256；`-CompareLive` 再把归档条数与当前数据对比
+- 恢复仍是手动两步：先验证，再把需要的 jsonl 拷回；覆盖前先留一份当前数据
+
 ## 资源占用（实测）
 
 | 项 | 峰值 |

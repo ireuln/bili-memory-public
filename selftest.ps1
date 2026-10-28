@@ -109,7 +109,7 @@ if ($data -and $cfg.Dirs) {
     }
 }
 
-foreach ($s in @('collect.ps1', 'query.ps1', 'report.ps1', 'backup-package.ps1', 'run-task.ps1')) {
+foreach ($s in @('collect.ps1', 'query.ps1', 'report.ps1', 'backup-package.ps1', 'run-task.ps1', 'doctor.ps1', 'restore.ps1')) {
     Add-Check ('script ' + $s) (Test-Path (Join-Path $Root $s))
 }
 

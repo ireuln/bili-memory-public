@@ -4,6 +4,12 @@
 
 ### 新增
 
+- `doctor.ps1`：全库只读体检（jsonl 解析、字段、重复、月份、孤儿详情、封面、备份年龄、
+  磁盘与日志），支持 `-Json`；出现 ERROR 时退出码 1
+- `restore.ps1`：备份恢复校验——按 `MANIFEST.json` 核对大小与 SHA-256，统计历史/收藏条数，
+  `-CompareLive` 对比当前数据；只解压到临时目录，不写 `DataRoot`
+- `build-release.ps1` 改为白名单：脚本与 `docs/` 都只打清单内的文件，
+  `fetch.ps1`、`archive-articles.ps1`、`article-archive-limits.md` 不再可能混进包
 - `docs/备份到别处.md`：把备份目标换成 Syncthing / 坚果云 / rclone 的具体改法，
   含"备份失败就别上传"的包装脚本示例
 - `docs/功能清单.md`：公开前盘点——已有能力、可扩展项（附代价与风险）、明确不做的事

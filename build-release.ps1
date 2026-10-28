@@ -11,7 +11,9 @@
     dist\bili-memory-<version>.zip     (same content, one file)
 
   Never includes: config.json, backup-secret.json, status.json, run.lock,
-  fetch.ps1, .secret-patterns, .git, dist.
+  .secret-patterns, .git, dist, fetch.ps1, archive-articles.ps1.
+  The script list and the docs list are explicit whitelists: a new file does
+  not ship until it is added there.
 #>
 [CmdletBinding()]
 param(
@@ -63,12 +65,57 @@ foreach ($f in $files) {
     if (Test-Path $src) { Copy-Item $src $OutDir -Force }
 }
 
-$scripts = @(Get-ChildItem $Root -Filter '*.ps1' -File | Where-Object { $_.Name -ne 'fetch.ps1' })
-foreach ($s in $scripts) { Copy-Item $s.FullName $OutDir -Force }
+# Whitelist, not "every .ps1 except one": fetch.ps1 (WBI signing) and
+# archive-articles.ps1 (article archiving) stay out of every package. Adding a
+# script to the product means adding its name here.
+$scripts = @(
+    'backup-cold.ps1',
+    'backup-package.ps1',
+    'build-exe.ps1',
+    'build-release.ps1',
+    'check-update.ps1',
+    'collect.ps1',
+    'doctor.ps1',
+    'drafts.ps1',
+    'query.ps1',
+    'register-task.ps1',
+    'report.ps1',
+    'restore.ps1',
+    'run-task.ps1',
+    'selftest.ps1',
+    'setup.ps1',
+    'share.ps1',
+    'tray.ps1',
+    'uninstall.ps1',
+    'verify-files.ps1'
+)
+foreach ($s in $scripts) {
+    $src = Join-Path $Root $s
+    if (Test-Path $src) { Copy-Item $src $OutDir -Force }
+}
 
-foreach ($dir in @('lang', 'lib', 'tools', 'assets', 'docs')) {
+foreach ($dir in @('lang', 'lib', 'tools', 'assets')) {
     $src = Join-Path $Root $dir
     if (Test-Path $src) { Copy-Item $src (Join-Path $OutDir $dir) -Recurse -Force }
+}
+
+# Docs are also a whitelist (docs/release-include.txt). The demo folder is
+# synthetic screenshots referenced by README.md, so it always travels with it.
+$docsSrc = Join-Path $Root 'docs'
+$docsList = Join-Path $docsSrc 'release-include.txt'
+if (Test-Path $docsList) {
+    $docsOut = Join-Path $OutDir 'docs'
+    New-Item -ItemType Directory -Force -Path $docsOut | Out-Null
+    foreach ($line in [System.IO.File]::ReadLines($docsList)) {
+        $name = $line.Trim()
+        if (-not $name -or $name.StartsWith('#')) { continue }
+        $src = Join-Path $docsSrc $name
+        if (Test-Path $src) { Copy-Item $src $docsOut -Force }
+    }
+    $demo = Join-Path $docsSrc 'demo'
+    if (Test-Path $demo) { Copy-Item $demo (Join-Path $docsOut 'demo') -Recurse -Force }
+} elseif (Test-Path $docsSrc) {
+    Copy-Item $docsSrc (Join-Path $OutDir 'docs') -Recurse -Force
 }
 
 # Thin GUI launchers (C# wrappers around start.cmd / uninstall.ps1).
