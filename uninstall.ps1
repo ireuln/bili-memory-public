@@ -272,19 +272,55 @@ Write-Host ''
 Write-Host '  · 删除计划任务' -ForegroundColor DarkGray
 $removedTasks = 0
 foreach ($name in $TaskNames) {
-    if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName $name -Confirm:$false
-        Write-Host ('    已删除 ' + $name)
-        $removedTasks++
+    $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+    if (-not $t) { continue }
+    # Only touch tasks that point at THIS folder: a sandbox/test copy must not
+    # delete the real install's task just because the id collides.
+    $act = $t.Actions | Select-Object -First 1
+    $wd = [string]$act.WorkingDirectory
+    $argLine = [string]$act.Arguments
+    $mine = $false
+    if ($wd) {
+        $mine = ([System.IO.Path]::GetFullPath($wd).TrimEnd('\') -eq [System.IO.Path]::GetFullPath($Root).TrimEnd('\'))
     }
+    if (-not $mine -and $argLine) { $mine = $argLine.Contains($Root) }
+    if (-not $mine) {
+        Write-Host ("    跳过 " + $name + "（属于其他安装）") -ForegroundColor DarkGray
+        continue
+    }
+    Unregister-ScheduledTask -TaskName $name -Confirm:$false
+    Write-Host ("    已删除 " + $name)
+    $removedTasks++
 }
 if ($removedTasks -eq 0) { Write-Host '    本来就没有' -ForegroundColor DarkGray }
 
 Write-Host ''
 Write-Host '  · 删除快捷方式' -ForegroundColor DarkGray
 $removedLinks = 0
+$ownedRoots = @($Root, $DataRoot) + $BackupDirs
 foreach ($lnk in @($TrayLnk, $DesktopLnk)) {
-    if (Test-Path $lnk) { Remove-Item $lnk -Force; Write-Host ('    已删除 ' + (Split-Path $lnk -Leaf)); $removedLinks++ }
+    if (-not (Test-Path $lnk)) { continue }
+    # Skip a shortcut that points somewhere this install does not own, so a copy
+    # carrying another install's config cannot wipe its desktop link.
+    $target = ''
+    try {
+        $sh = New-Object -ComObject WScript.Shell
+        $target = [string]$sh.CreateShortcut($lnk).TargetPath
+    } catch { }
+    $owned = $false
+    if ($target) {
+        foreach ($r in $ownedRoots) {
+            if (-not $r) { continue }
+            if ($target.StartsWith([System.IO.Path]::GetFullPath($r), [StringComparison]::OrdinalIgnoreCase)) { $owned = $true; break }
+        }
+    }
+    if (-not $owned) {
+        Write-Host ("    跳过 " + (Split-Path $lnk -Leaf) + "（指向其他位置）") -ForegroundColor DarkGray
+        continue
+    }
+    Remove-Item $lnk -Force
+    Write-Host ("    已删除 " + (Split-Path $lnk -Leaf))
+    $removedLinks++
 }
 if ($removedLinks -eq 0) { Write-Host '    本来就没有' -ForegroundColor DarkGray }
 

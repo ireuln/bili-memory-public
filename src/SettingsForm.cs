@@ -169,7 +169,7 @@ class SettingsForm : Form
         status.Tag = "muted";
         bar.Controls.Add(status);
 
-        Button apply = Btn("应用计划任务", delegate { RunCapture("register-task.ps1", ""); }, false);
+        Button apply = Btn("应用计划任务", delegate { RunCapture("register-task.ps1", "-Yes"); }, false);
         apply.Size = new Size(132, 36);
         apply.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         apply.Location = new Point(bar.Width - 154 - 140, 13);
