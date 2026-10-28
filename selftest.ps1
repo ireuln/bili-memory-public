@@ -127,6 +127,23 @@ if (Test-Path $contentPath) {
 }
 Add-Check 'content layer (optional)' $true $contentDetail
 
+# Staleness watchdog. The history API only returns the most recent ~1200 items,
+# so every day the collector does not run permanently narrows what is left. The
+# check never fails the run: it reports the age and flags >36h, which is the
+# signature of a task that stopped firing silently.
+$lastResultPath = Join-Path $data 'last-result.json'
+$stalenessDetail = 'no last-result.json'
+if (Test-Path $lastResultPath) {
+    try {
+        $lr = [System.IO.File]::ReadAllText($lastResultPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        $fin = [datetimeoffset]::Parse([string]$lr.finished)
+        $ageHours = [math]::Round(((Get-Date) - $fin.LocalDateTime).TotalHours, 1)
+        $stalenessDetail = ('' + $ageHours + ' h ago, exit ' + $lr.exit + ', wrote ' + $lr.written)
+        if ($ageHours -gt 36) { $stalenessDetail = $stalenessDetail + ' [STALE: check DSH-BiliHistory]' }
+    } catch { $stalenessDetail = 'unreadable last-result.json' }
+}
+Add-Check 'last collection' $true $stalenessDetail
+
 foreach ($s in @('collect.ps1', 'query.ps1', 'report.ps1', 'backup-package.ps1', 'run-task.ps1', 'doctor.ps1', 'restore.ps1')) {
     Add-Check ('script ' + $s) (Test-Path (Join-Path $Root $s))
 }
