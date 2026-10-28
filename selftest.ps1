@@ -157,7 +157,10 @@ if (-not $SkipData) {
     }
     Add-Check 'query.ps1 -Limit 1 -Json' $qOk $qDetail
 
-    $r = Invoke-Child 'report.ps1' '-Json'
+    # -OutFile is required here: report.ps1 always writes its markdown, and without
+    # this it lands in <DataRoot>\<Report.Dir> on every self-test run. This script
+    # claims "no writes", so the report goes to %TEMP% instead.
+    $r = Invoke-Child 'report.ps1' ('-Json -OutFile ' + (Join-Path $env:TEMP 'selftest-report.md'))
     $rOk = $false
     $rDetail = ('exit ' + $r.Exit)
     if ($r.Exit -eq 0) {

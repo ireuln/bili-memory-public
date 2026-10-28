@@ -75,6 +75,10 @@
 
 ### 修复
 
+- `selftest.ps1` 的 `report.ps1` 检查不带 `-OutFile`，于是每次自检都往
+  `<DataRoot>\报告\` 落一个 `report-*.md`——脚本头部却写着"no writes"。现在改指
+  `%TEMP%\selftest-report.md`，自检对数据根恢复零写入（实测：跑完报告目录文件数不变）。
+
 - `report.ps1` 把 `稍后观看.jsonl` 当成观看记录统计：历史条数虚高 133 条（1,337 → 实际
   1,204），并凭空多出一个 1970-01-01 活跃日。现在按 `config.json` 的 `watchLaterFile`
   显式排除，且跳过没有 `view_at` 的行。

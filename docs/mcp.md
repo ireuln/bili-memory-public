@@ -42,6 +42,44 @@ MCP 客户端普遍用 `command + args` 描述 stdio 服务（字段名各家不
 
 路径按实际安装位置改。服务端默认从自己的上一级目录找 `query.ps1`，所以只要 `mcp\` 和这些脚本在同一个仓库里，就不必配 `BILI_ROOT`。
 
+### DSH（本机实测过）
+
+DSH 不直接读上面那段 JSON，而是从**配置型 bundle** 里插入 MCP 客户端条目（`@deepseek-ai/dsh-mcp-client`），装法：
+
+```yaml
+# cordis.patch.yml
+- insert:
+    - id: bili-memory-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: bili
+        transport: stdio
+        command: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        args:
+          - '-NoProfile'
+          - '-ExecutionPolicy'
+          - 'Bypass'
+          - '-File'
+          - '<仓库绝对路径>\mcp\server.ps1'
+        cwd: '<仓库绝对路径>'
+        toolCallTimeoutMs: 130000
+        failOnStartupError: true
+```
+
+`package.json` 声明 `"dsh": { "bundle": { "patch": "./cordis.patch.yml" } }`，再配 `locale/en.json` 与 `locale/zh.json` 的 `meta.title` / `meta.description` 和一张 icon（插件列表会显示它们），最后用插件管理器装这个目录。
+
+实测结果（2026-10-28，`desktop` 档）：
+
+- 装完**热加载生效**，不必重启；工具名变成 `mcp__bili__bili_query` / `mcp__bili__bili_report` / `mcp__bili__bili_content_stats`。
+- 四条真实调用全过：`source=history, limit=2` 返回信封原文（中文标题正常）；`content_stats` 正常；`report format=summary` 给出 1229 / 14026 / 78.26h；`limit=0` 被客户端显示为**调用失败**并带上 `'limit' must be between 1 and 200`（错误没有被吞成成功）。
+- 调用后 `报告\` 文件数不变，`%TEMP%` 里没有残留报告。
+- `toolCallTimeoutMs` 设 130 秒，让服务端自己的 120 秒报告超时先生效，避免客户端先掐断。
+
+两个注意点：
+
+- bundle 是**链接**到安装目录的，别挪动或删除 workspace 里那个目录，否则下次启动连接失效。
+- 接上后工具 schema 会进入每次请求（约几百 token）；不用时把 bundle 停用即可。
+
 ## 工具
 
 | 工具 | 入参 | 返回 |
@@ -122,6 +160,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\mcp\smoke.ps1
 
 - **串行处理**：一次只跑一个工具调用，`bili_report` 的 8 秒里其他请求排队（客户端会显示等待）。MCP 客户端能接受，但没有并发。
 - **不改写语义**：查得准不准，取决于 `query.ps1`；本服务只做传输与参数校验。要改查询行为请改 `query.ps1`，两边自动一致。
+- **`report_file` 是已删除的临时路径**：`bili_report` 返回的摘要里有 `report_file`，它指向 `%TEMP%` 里那个已经被删掉的中间文件；要看正文请读同一返回里的 `markdown` 字段（或直接 `format=markdown`）。字段原样返回是有意为之，不去改写 `report.ps1` 的输出。
 - **不进发布包**：`build-release.ps1` 的脚本与目录白名单都不含 `mcp\`，所以打包产物里没有这个服务（公开版移植另行决定）。
 - **不做** resources / prompts / sampling / HTTP 传输 / 图片内容。
-- `selftest.ps1` 每次运行都会往数据根的报告目录写一个 `report-*.md`（早于本功能就存在的行为，与 MCP 服务无关）。`smoke.ps1` 的快照比对因此把 selftest 放在最后一步，并单独提示这个增量。
+- `selftest.ps1` 的 `report.ps1` 检查自 2026-10-28 起带 `-OutFile %TEMP%`，不再往数据根写报告；更早的运行会留下 `report-*.md`。
