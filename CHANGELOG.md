@@ -4,6 +4,13 @@
 
 ### 新增
 
+- `mcp/server.ps1`：MCP stdio 服务（单文件、零依赖、纯 PowerShell 5.1），把 `query.ps1` /
+  `report.ps1` 包成三个只读工具（`bili_query` / `bili_report` / `bili_content_stats`）。
+  **不重写查询语义**：按白名单拼参数、`powershell.exe -File` 调原脚本、退出码 0 的 stdout
+  原样返回；参数/协议错误走 JSON-RPC，脚本失败走 `isError`。报告只写 `%TEMP%` 并在
+  `finally` 删除，数据根零写入（`mcp/smoke.ps1` 前后快照比对，54 项断言，约 36 秒）。
+  接入与错误口径见 `docs/mcp.md`
+
 - `query.ps1 -Text`：在标题、简介、UP、分区、收藏夹上做子串检索；首次自动建
   5.6 MB 紧凑索引（工具目录 `cache\`，不写 `DataRoot`），之后只扫索引并解析命中行。
   实测 1.4 万收藏 + 1.2 千观看：索引查询约 **0.5 秒**，原全表扫描约 **3.1 秒**；

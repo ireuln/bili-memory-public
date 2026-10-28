@@ -96,6 +96,18 @@ per-uploader automation, with the exact seams to patch and the traps in each
 it answers `-352`). None of those recipes is implemented here -- build them
 yourself, and keep them out of the scheduled tasks.
 
+### MCP server (optional, read-only)
+
+`mcp/server.ps1` exposes the same read interface as three MCP tools
+(`bili_query`, `bili_report`, `bili_content_stats`) over stdio JSON-RPC. It is a
+transport, not a second implementation: arguments are whitelisted and passed to
+`query.ps1` / `report.ps1` with `powershell.exe -File`, and the child's stdout is
+returned verbatim on exit 0. It never writes into the data root: the only file it
+may create is the derived text index under `cache\` (disable with
+`BILI_MCP_NO_CACHE=1`), and the report is written to `%TEMP%` and deleted. Setup
+and the error contract: `docs/mcp.md`. `mcp/smoke.ps1` checks all of this,
+including a before/after snapshot of the data root.
+
 ## Four traps that will corrupt your analysis
 
 1. `duration` is the **video length**, not time watched. Use `progress` for watch time.

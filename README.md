@@ -241,6 +241,7 @@ powershell.exe ... -File .\restore.ps1 -CompareLive   # 解压到临时目录并
 - [`docs/风险与合规声明.md`](docs/风险与合规声明.md) — 隐私 / 法律 / AI / 代码风险
 - [`docs/第三方代码政策.md`](docs/第三方代码政策.md) — 引入他人代码的三道门槛与许可清单
 - [`docs/自动化接口.md`](docs/自动化接口.md) — **给其他 AI**：稳定接口、四个配方骨架、接入外部下载器
+- [`docs/mcp.md`](docs/mcp.md) — MCP 客户端接入：`bili_query` / `bili_report` / `bili_content_stats`、错误口径、只读保证
 - [`docs/致谢.md`](docs/致谢.md) — 实际引入与参考过的项目（当前：无代码引入）
 - [`docs/备份到别处.md`](docs/备份到别处.md) — 换成 Syncthing / 坚果云 / rclone 的改法
 - [`docs/功能清单.md`](docs/功能清单.md) — 已有能力盘点与可扩展项（含代价与风险）
