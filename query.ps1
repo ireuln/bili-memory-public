@@ -781,13 +781,12 @@ if ($OutList -ne '') {
 
 # ---------------------------------------------------------------- emit
 
-$queryEcho = [pscustomobject]@{
+$queryEcho = [ordered]@{
     from    = $From
     to      = $To
     up      = $Up
     tag     = $Tag
     title   = $Title
-    text    = $Text
     bvid    = $Bvid
     folder  = $Folder
     source  = $Source
@@ -795,6 +794,9 @@ $queryEcho = [pscustomobject]@{
     ascending = [bool]$Ascending
     limit   = $Limit
 }
+# Only present when the switch is used, so default output stays byte-identical.
+if ($Text) { $queryEcho.Insert(5, 'text', $Text) }
+$queryEcho = [pscustomobject]$queryEcho
 
 $envelope = [pscustomobject]@{
     schema    = 1

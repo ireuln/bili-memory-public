@@ -237,8 +237,11 @@ if ($Json) {
         watched_hours = $watchedHours
         avg_completion= $avgCompValue
         active_days   = $activeDaysValue
-        content_items = $contentItems
-        content_mb    = [math]::Round($contentBytes / 1MB, 1)
+    }
+    # Only present when the layer exists, so default JSON stays byte-identical.
+    if ($contentItems -gt 0) {
+        $summary['content_items'] = $contentItems
+        $summary['content_mb'] = [math]::Round($contentBytes / 1MB, 1)
     }
     $summary | ConvertTo-Json -Depth 4
 } else {
