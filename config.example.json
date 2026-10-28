@@ -1,4 +1,4 @@
-{
+﻿{
   "DataRoot": "D:\\bili-archive",
   "BrowserExe": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "ColdBackup": "D:\\bili-backup",
@@ -11,6 +11,7 @@
   "PasswordHintFile": "解密密码提示.txt",
   "PasswordHintText": "解压密码请见密码管理器",
   "ShortcutName": "B印象-最新备份.lnk",
+  "DesktopShortcut": true,
   "TrayShortcutName": "B印象托盘.lnk",
   "Automation": {
     "Startup": "none",

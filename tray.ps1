@@ -598,6 +598,36 @@ function Get-ShortTime {
     try { return ([datetime]::ParseExact($Stamp, 'yyyy-MM-dd HH:mm:ss', $null)).ToString('HH:mm') } catch { return '' }
 }
 
+function Get-PopupPalette {
+    # Same tokens as src\Theme.cs: the card follows the Windows light/dark
+    # setting instead of being permanently dark.
+    $dark = $true
+    try {
+        $k = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction SilentlyContinue
+        if ($k -and $null -ne $k.AppsUseLightTheme) { $dark = ([int]$k.AppsUseLightTheme -eq 0) }
+    } catch { }
+    if ($dark) {
+        return [pscustomobject]@{
+            Card = [System.Drawing.Color]::FromArgb(22, 27, 34)
+            Title = [System.Drawing.Color]::FromArgb(230, 237, 243)
+            Label = [System.Drawing.Color]::FromArgb(139, 148, 158)
+            Num = [System.Drawing.Color]::FromArgb(240, 246, 252)
+            Dim = [System.Drawing.Color]::FromArgb(139, 148, 158)
+            Rule = [System.Drawing.Color]::FromArgb(48, 54, 61)
+            Dark = $true
+        }
+    }
+    return [pscustomobject]@{
+        Card = [System.Drawing.Color]::White
+        Title = [System.Drawing.Color]::FromArgb(31, 35, 40)
+        Label = [System.Drawing.Color]::FromArgb(110, 118, 129)
+        Num = [System.Drawing.Color]::FromArgb(15, 23, 42)
+        Dim = [System.Drawing.Color]::FromArgb(140, 146, 158)
+        Rule = [System.Drawing.Color]::FromArgb(225, 228, 234)
+        Dark = $false
+    }
+}
+
 function Show-DataPopup {
     param([switch]$Auto)
     # Toggle: a second double-click closes the card instead of stacking one more.
@@ -656,11 +686,13 @@ function Show-DataPopup {
         $g = $e.Graphics
         $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
         $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::ClearTypeGridFit
+        $pal = Get-PopupPalette
+        $sender.BackColor = $pal.Card
         $s = $script:popupSnap
         $accent = Get-StateColor
         $cardRect = New-Object System.Drawing.RectangleF 0.5, 0.5, ($sender.Width - 1.5), ($sender.Height - 1.5)
         $card = New-RoundedPath -Rect $cardRect -Radius 10
-        $bg = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(26, 19, 42))
+        $bg = New-Object System.Drawing.SolidBrush $pal.Card
         $g.FillPath($bg, $card)
         $border = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(150, $accent.R, $accent.G, $accent.B)), 1.2
         $g.DrawPath($border, $card)
@@ -670,12 +702,13 @@ function Show-DataPopup {
         $fLabel = New-Object System.Drawing.Font $fam, 8.25
         $fNum = New-Object System.Drawing.Font $fam, 16.5, ([System.Drawing.FontStyle]::Bold)
         $fSmall = New-Object System.Drawing.Font $fam, 8.25
-        $cTitle = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(236, 230, 248))
-        $cLabel = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(158, 150, 180))
-        $cNum = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(248, 241, 222))
-        $cDim = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(150, 142, 168))
+        $cTitle = New-Object System.Drawing.SolidBrush $pal.Title
+        $cLabel = New-Object System.Drawing.SolidBrush $pal.Label
+        $cNum = New-Object System.Drawing.SolidBrush $pal.Num
+        $cDim = New-Object System.Drawing.SolidBrush $pal.Dim
 
-        $g.DrawString(($TxtOk + ' · ' + $PopupTitle), $fTitle, $cTitle, 16, 12)
+        $g.FillEllipse((New-Object System.Drawing.SolidBrush $accent), 16, 17, 7, 7)
+        $g.DrawString($PopupTitle, $fTitle, $cTitle, 28, 12)
 
         # ---- status bands: one row per live job, so concurrent work is visible
         $st = Get-Status
@@ -783,7 +816,10 @@ function Show-DataPopup {
         elseif ($mb -ge 10) { $sizeText = '{0:N0} MB' -f $mb }
         elseif ($mb -ge 1) { $sizeText = '{0:N1} MB' -f $mb }
         else { $sizeText = '{0:N0} KB' -f ($s.Bytes / 1KB) }
-        $g.DrawString($sizeText, $fSmall, $cDim, 16, (186 + $shift))
+        $rulePen = New-Object System.Drawing.Pen $pal.Rule, 1
+        $g.DrawLine($rulePen, 16, (184 + $shift), ($sender.Width - 16), (184 + $shift))
+        $rulePen.Dispose()
+        $g.DrawString($sizeText, $fSmall, $cDim, 16, (192 + $shift))
 
         # explicit close affordance: a card that just sits there with no button
         # reads as a bug even when clicking elsewhere dismisses it
@@ -845,7 +881,8 @@ function Show-DataPopup {
         $script:autoUnpinAt = (Get-Date).AddSeconds(8)
     }
     $f.Show()
-    $f.Activate()
+    # A preview used for a screenshot must not take focus from the user.
+    if ($PreviewSeconds -le 0) { $f.Activate() }
 
     # Repainting only makes sense while a job runs (the clock moves); when the
     # card is opened idle there is nothing to animate.

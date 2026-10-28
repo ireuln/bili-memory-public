@@ -32,6 +32,7 @@ class SettingsForm : Form
     ComboBox cbLang;
     ComboBox cbLog;
     ComboBox cbSound;
+    CheckBox chkDesktop;
 
     Label status;
     TextBox output;
@@ -320,7 +321,7 @@ class SettingsForm : Form
         schedNote.Tag = "hint";
         sched.Controls.Add(schedNote);
 
-        Panel look = Card(page, "界面与提示", "提示音选“柔和”时用自带的短音，不触发系统提示音。", 312, 240);
+        Panel look = Card(page, "界面与提示", "提示音选“柔和”时用自带的短音，不触发系统提示音。", 312, 300);
         TableLayoutPanel t2 = new TableLayoutPanel();
         t2.Left = 14;
         t2.Top = 62;
@@ -338,6 +339,14 @@ class SettingsForm : Form
         AddRow(t2, 1, "日志级别", cbLog);
         AddRow(t2, 2, "提示音", cbSound);
         look.Controls.Add(t2);
+
+        chkDesktop = new CheckBox();
+        chkDesktop.Text = "在桌面放“最新备份”快捷方式（关掉后不会再自动重建）";
+        chkDesktop.Font = new Font("Microsoft YaHei UI", 9.5F);
+        chkDesktop.AutoSize = true;
+        chkDesktop.Location = new Point(16, 218);
+        chkDesktop.Tag = "ink";
+        look.Controls.Add(chkDesktop);
 
         Button preview = Btn("试听提示音", delegate {
             string m = cbSound.SelectedIndex == 1 ? "system" : (cbSound.SelectedIndex == 2 ? "off" : "soft");
@@ -628,6 +637,7 @@ class SettingsForm : Form
             cbLang.SelectedIndex = lang == "en-US" ? 1 : 0;
             cbLog.SelectedIndex = Str(cfg, "LogLevel") == "debug" ? 1 : 0;
             string snd = Str(cfg, "Sound");
+            chkDesktop.Checked = !(cfg.ContainsKey("DesktopShortcut") && cfg["DesktopShortcut"] is bool && !(bool)cfg["DesktopShortcut"]);
             cbSound.SelectedIndex = snd == "system" ? 1 : (snd == "off" ? 2 : 0);
             SetStatus("已加载配置：" + (string)cfg["DataRoot"]);
         }
@@ -656,6 +666,7 @@ class SettingsForm : Form
             cfg["UiLanguage"] = cbLang.SelectedIndex == 1 ? "en-US" : "zh-CN";
             cfg["LogLevel"] = cbLog.SelectedIndex == 1 ? "debug" : "normal";
             cfg["Sound"] = cbSound.SelectedIndex == 1 ? "system" : (cbSound.SelectedIndex == 2 ? "off" : "soft");
+            cfg["DesktopShortcut"] = chkDesktop.Checked;
 
             var ser = new JavaScriptSerializer();
             SetStatus("正在保存…");

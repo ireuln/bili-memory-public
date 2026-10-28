@@ -1,4 +1,4 @@
-#requires -version 5.1
+﻿#requires -version 5.1
 <#
   Build a portable snapshot of the memory archive.
 
@@ -281,6 +281,24 @@ function Set-DesktopShortcut {
     if ($NoShortcut) { return }
     $desk = [Environment]::GetFolderPath('Desktop')
     $lnk = Join-Path $desk $ShortcutName
+    # A shortcut that keeps coming back after the owner deletes it is noise.
+    # config.json -> "DesktopShortcut": false turns it off and removes the old one.
+    $enabled = $true
+    if ($null -ne $Cfg.DesktopShortcut) { $enabled = [bool]$Cfg.DesktopShortcut }
+    if (-not $enabled) {
+        if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
+        Write-Host 'desktop shortcut: disabled by config (DesktopShortcut=false)'
+        return
+    }
+    # Rewriting an identical link only changes its timestamp; skip it.
+    try {
+        $shOld = New-Object -ComObject WScript.Shell
+        $existing = $shOld.CreateShortcut($lnk)
+        if ($existing.TargetPath -eq $TargetFile) {
+            Write-Host 'desktop shortcut: already points at this archive'
+            return
+        }
+    } catch { }
     $sh = New-Object -ComObject WScript.Shell
     $s = $sh.CreateShortcut($lnk)
     $s.TargetPath = $TargetFile
