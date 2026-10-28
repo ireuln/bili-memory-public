@@ -18,6 +18,8 @@
     .\query.ps1 -Text <keyword> -Source both -Limit 20 -Table
     .\query.ps1 -BuildIndex                    # build/refresh the text index
     .\query.ps1 -IndexInfo                     # size, rows, age, staleness
+    .\query.ps1 -WithContent -Limit 20 -Table  # mark rows that have a content folder
+    .\query.ps1 -ContentStats -Json            # size of the optional content layer
 
   -Text searches title, intro (favorites), uploader, folder and tag. The first
   run builds a compact index in <tool>\cache\; later runs scan that index and
@@ -60,7 +62,9 @@ param(
     [Alias('RebuildIndex')]
     [switch]$BuildIndex,
     [switch]$IndexInfo,
-    [switch]$NoIndex
+    [switch]$NoIndex,
+    [switch]$WithContent,
+    [switch]$ContentStats
 )
 
 $ErrorActionPreference = 'Stop'
@@ -114,6 +118,10 @@ $DirDetail  = Join-Path $DataRoot (Get-DirName $Cfg 'Detail' 'details')
 $MasterFile = Get-Text $Cfg 'masterFile' 'favorites-master.jsonl'
 $LaterFile  = Get-Text $Cfg 'watchLaterFile' 'watch-later.jsonl'
 $DetailPath = Join-Path $DirDetail 'details.jsonl'
+# The content layer is optional and tool-agnostic: one folder per bvid, filled
+# by whatever downloader/subtitle tool the owner chooses. This repo only defines
+# the layout (docs/content-layer.md) and reads it; nothing here fetches anything.
+$DirContent = Join-Path $DataRoot (Get-DirName $Cfg 'Content' 'content')
 
 foreach ($d in @($DirHistory, $DirFav)) {
     if (-not (Test-Path $d)) {
@@ -363,6 +371,57 @@ if ($IndexInfo -or $BuildIndex) {
             Write-Host ('rows  : ' + $(if ($meta) { [int]$meta.rows } else { 0 }))
             Write-Host ('size  : ' + [math]::Round($sizeBytes / 1MB, 2) + ' MB')
             if ($meta) { Write-Host ('built : ' + [string]$meta.built) }
+        }
+    }
+    exit 0
+}
+
+# ---------------------------------------------------------------- content layer
+# Optional. When the folder is absent every row simply reports has_content=false
+# and nothing else changes. Size is measured and reported, never enforced: this
+# is the one part of the archive that cannot be re-collected, so the tool never
+# deletes it on its own.
+function Get-ContentStats {
+    $st = [pscustomobject]@{
+        path = $DirContent; exists = $false; items = 0; bytes = [int64]0
+        newest = ''; oldest = ''; level = 'ok'
+    }
+    if (-not (Test-Path $DirContent)) { return $st }
+    $st.exists = $true
+    $dirs = @(Get-ChildItem -LiteralPath $DirContent -Directory -ErrorAction SilentlyContinue)
+    $st.items = $dirs.Count
+    $sum = [int64]0
+    foreach ($f in @(Get-ChildItem -LiteralPath $DirContent -Recurse -File -ErrorAction SilentlyContinue)) {
+        $sum += [int64]$f.Length
+    }
+    $st.bytes = $sum
+    if ($dirs.Count -gt 0) {
+        $times = @($dirs | Sort-Object LastWriteTime)
+        $st.oldest = $times[0].LastWriteTime.ToString('yyyy-MM-dd')
+        $st.newest = $times[$times.Count - 1].LastWriteTime.ToString('yyyy-MM-dd')
+    }
+    $gb = $st.bytes / 1GB
+    if ($gb -ge 5) { $st.level = 'warn' } elseif ($gb -ge 1) { $st.level = 'notice' }
+    return $st
+}
+
+if ($ContentStats) {
+    $st = Get-ContentStats
+    if ($Json) {
+        [pscustomobject]@{
+            schema = 1; path = $st.path; exists = $st.exists; items = $st.items
+            bytes = $st.bytes; megabytes = [math]::Round($st.bytes / 1MB, 2)
+            oldest = $st.oldest; newest = $st.newest; level = $st.level
+        } | ConvertTo-Json -Depth 3
+    } else {
+        Write-Host ('content : ' + $st.path)
+        if (-not $st.exists) {
+            Write-Host 'state   : not used (optional; any external tool may fill it)'
+        } else {
+            Write-Host ('items   : ' + $st.items)
+            Write-Host ('size    : ' + [math]::Round($st.bytes / 1MB, 2) + ' MB')
+            if ($st.items -gt 0) { Write-Host ('range   : ' + $st.oldest + ' ~ ' + $st.newest) }
+            Write-Host ('level   : ' + $st.level)
         }
     }
     exit 0
@@ -681,6 +740,23 @@ else {
 
 $out = @($sorted)
 if ($Limit -gt 0 -and $out.Count -gt $Limit) { $out = @($out | Select-Object -First $Limit) }
+
+# Optional: mark rows that already have a content folder. One directory listing
+# instead of one Test-Path per row, so this stays cheap even without -Limit.
+if ($WithContent) {
+    $have = @{}
+    if (Test-Path $DirContent) {
+        foreach ($d in @(Get-ChildItem -LiteralPath $DirContent -Directory -ErrorAction SilentlyContinue)) {
+            $have[$d.Name] = $true
+        }
+    }
+    foreach ($it in $out) {
+        $hc = $false
+        $bv = [string]$it.bvid
+        if ($bv -ne '' -and $have.ContainsKey($bv)) { $hc = $true }
+        $it | Add-Member -NotePropertyName has_content -NotePropertyValue $hc -Force
+    }
+}
 
 # Hand a plain list to an external downloader (BBDown, yt-dlp, a userscript's
 # batch panel). One id per line: no JSON, no quoting, trivially consumable.

@@ -52,6 +52,19 @@ favorite rows share one field set (`source`, `time`, `bvid`, `title`, `up`,
 `tag`, `folder`, `duration`, `progress`, `completion`, `completed`, `invalid`).
 Missing values are `null` or `''` -- branch on `source` only to know why.
 
+`-WithContent` adds one field, `has_content` (a content folder exists for that
+BV); `-ContentStats` reports that folder's item count, size and a reminder
+level. Neither changes default output.
+
+## Content layer (optional)
+
+`<DataRoot>/content/<BV>/` may hold `meta.json`, `subtitle.txt`,
+`danmaku-summary.json`, `sheet.jpg`, `notes.json` -- filled by **any** external
+tool the owner chooses. This repo defines the layout and reads it; it never
+fetches anything into it. Absent folder = feature off, nothing else changes.
+Size is measured and reported, never enforced, never deleted. Format:
+`docs/内容层.md`.
+
 ## Share payload (optional, offline)
 
 `share.ps1` renders `card.png` (2x, auto-trimmed), a self-contained `card.html`
