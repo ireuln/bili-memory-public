@@ -89,12 +89,17 @@ powershell.exe ... -File .\register-task.ps1 -Tray
 .\query.ps1 -Up <UP名> -Limit 20 -Table            # 某 UP 最近 20 条
 .\query.ps1 -Source fav -Folder <收藏夹名> -Table   # 某个收藏夹
 .\query.ps1 -Title AI -Sort completion -Limit 50 -OutFile out.json
+.\query.ps1 -Text 战舰 -Source both -Limit 20 -Table   # 标题+简介+UP+分区+夹
+.\query.ps1 -BuildIndex                            # 建/刷新文本索引
+.\query.ps1 -IndexInfo                             # 索引大小、条数、是否过期
 ```
 
 - 默认输出 JSON 信封（`schema: 1`），字段见 `docs/数据契约.md`
 - `-Source history|fav|both`，两种来源**输出同一套字段名**
+- `-Text` 检索标题、简介、UP、分区、收藏夹；首次自动建索引（工具目录 `cache\`，不写 `DataRoot`），之后只扫 **5.6 MB** 紧凑索引，实测约 0.5 秒；`-NoIndex` 可强制全表扫描
+- 索引可随时删除，`-BuildIndex` 重建；收藏/观看/详情文件变化后会自动判过期并重建
 - 时间支持 `yyyy-MM-dd` / `yyyy-MM-dd HH:mm`；只给日期时 `-To` 含当天
-- 只读：不写 `DataRoot`、不启动浏览器、不联网
+- 只读：不写 `DataRoot`、不启动浏览器、不联网；索引缓存只写工具目录
 
 ## 分享（离线生成卡片与数据包）
 

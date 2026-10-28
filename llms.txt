@@ -39,7 +39,13 @@ following daily into plain local files, and never uploads anything:
 ```powershell
 .\query.ps1 -From 2026-10-01 -Source both -Json
 .\query.ps1 -Up <uploader> -Sort completion -Limit 20 -Table
+.\query.ps1 -Text <keyword> -Source both -Limit 20 -Table
 ```
+
+`-Text` searches title, intro, uploader, partition and folder. The first run
+builds a compact index under `cache\` (derived, safe to delete); later text
+queries take about half a second on a 14k-row library. `-BuildIndex` and
+`-IndexInfo` manage it, `-NoIndex` forces the old full scan.
 
 It returns `{schema:1, matched, returned, items:[...]}` where history and
 favorite rows share one field set (`source`, `time`, `bvid`, `title`, `up`,
