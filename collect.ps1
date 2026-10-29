@@ -1029,9 +1029,15 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
         # there is nothing new below it.
         $knownJson = '[]'
         if ($FavIncremental) {
-            $bv = @($master.Values | Where-Object { [long]$_.folder_id -eq [long]$folder.id -and $_.bvid } |
-                    ForEach-Object { [string]$_.bvid })
-            $knownJson = $(if ($bv.Count -gt 0) { '["' + ($bv -join '","') + '"]' } else { '[]' })
+            # Global set, not per folder: folder_id only points at the last folder
+            # that saw a video, so a per-folder set misses every video that also
+            # lives elsewhere and the early stop never fires. Measured 00:19: a
+            # 1000-item folder paged all 52 pages before the timeout.
+            if ($null -eq $script:FavKnownAll) {
+                $bv = @($master.Values | Where-Object { $_.bvid } | ForEach-Object { [string]$_.bvid })
+                $script:FavKnownAll = $(if ($bv.Count -gt 0) { '["' + ($bv -join '","') + '"]' } else { '[]' })
+            }
+            $knownJson = $script:FavKnownAll
         }
         $expr = $JsFavPage.Replace('__MEDIA_ID__', [string]$folder.id).Replace('__MAX_PAGES__', [string]$pages).Replace('__DELAY_MIN__', '1200').Replace('__DELAY_MAX__', '2000').Replace('__INCREMENTAL__', $(if ($FavIncremental) { 'true' } else { 'false' })).Replace('__KNOWN__', $knownJson)
         $timeout = 60000 + ($pages * 2500)
