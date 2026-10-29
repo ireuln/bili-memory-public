@@ -43,7 +43,7 @@ if (Test-Path $CfgFile) {
     $Cfg = [System.IO.File]::ReadAllText($CfgFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 }
 
-$TaskNames = @('DSH-BiliHistory', 'DSH-BiliFavs', 'DSH-BiliFollows', 'DSH-BiliBackup', 'DSH-BiliCold', 'DSH-BiliSample')
+$TaskNames = @('DSH-BiliHistory', 'DSH-BiliFavs', 'DSH-BiliFollows', 'DSH-BiliBackup', 'DSH-BiliCold', 'DSH-BiliSample', 'B-Tray')
 # GetFolderPath returns '' when the folder itself is missing (for example when
 # the Startup folder was deleted by hand), and the Join-Path below would then
 # throw before the uninstaller ever draws a window. Fall back to the documented
@@ -143,7 +143,7 @@ function Test-TaskOwned {
     return $false
 }
 
-$taskAll = @(Get-ScheduledTask -TaskName 'DSH-Bili*' -ErrorAction SilentlyContinue)
+$taskAll = @(Get-ScheduledTask -TaskName 'DSH-Bili*' -ErrorAction SilentlyContinue) + @(Get-ScheduledTask -TaskName 'B-Tray' -ErrorAction SilentlyContinue)
 $taskLeft = @($taskAll | Where-Object { Test-TaskOwned $_ })
 $taskForeign = @($taskAll | Where-Object { -not (Test-TaskOwned $_) })
 $dataSize = ''

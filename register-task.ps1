@@ -226,6 +226,27 @@ foreach ($t in $Tasks) {
     Write-Host ('  registered, next={0}' -f $next)
 }
 
+# --- on-demand tray task -----------------------------------------------------
+# The launcher starts the tray through Task Scheduler: some security software
+# forces children of an unsigned exe down to Low integrity, and then PowerShell
+# cannot write to %TEMP% or the data folder. A task-run process is unaffected.
+# No trigger: it only runs when the launcher calls "schtasks /Run".
+$TrayTask = 'B-Tray'
+if ($DryRun) {
+    Write-Host ('would register on-demand task ' + $TrayTask)
+} else {
+    $traySettings = New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -MultipleInstances Parallel
+    $trayArg = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f (Join-Path $Root 'tray.ps1')
+    $trayAction = New-ScheduledTaskAction -Execute $PsExe -Argument $trayArg -WorkingDirectory $Root
+    $trayTrigger = New-ScheduledTaskTrigger -AtLogOn
+    Register-ScheduledTask -TaskName $TrayTask -Action $trayAction -Trigger $trayTrigger -Settings $traySettings -Principal $principal -Description 'B impression tray (logon + on demand by the launcher).' -Force | Out-Null
+    Write-Host ('registered on-demand task ' + $TrayTask)
+}
+
 Write-Host ''
 Write-Host ('startup    {0,-9}  {1}' -f $Auto.Startup, $TrayLnk)
 if ($Auto.Startup -eq 'tray') {

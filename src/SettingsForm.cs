@@ -375,8 +375,8 @@ class SettingsForm : Form
         Panel page = new Panel();
         page.AutoScroll = true;
 
-        Panel checks = Card(page, "检查与工具", "自检不读你的数据；完整性校验只比文件哈希；帮助与日志都在本地。", 0, 176);
-        FlowLayoutPanel row = Flow(checks, 62);
+        Panel checks = Card(page, "检查与工具", "自检不读你的数据；完整性校验只比文件哈希；帮助与日志都在本地。", 0, 186);
+        FlowLayoutPanel row = Flow(checks, 76);
         row.Controls.Add(Btn("自检（不读数据）", delegate { RunCapture("selftest.ps1", "-SkipData"); }, false));
         row.Controls.Add(Btn("文件完整性校验", delegate { RunCapture("verify-files.ps1", ""); }, false));
         row.Controls.Add(Btn("检查更新", delegate { RunCapture("check-update.ps1", ""); }, false));
@@ -392,7 +392,7 @@ class SettingsForm : Form
             }
         }, false));
 
-        Panel logs = Card(page, "输出", "最近一次检查的原始输出；长文本可以全选复制。", 188, 320);
+        Panel logs = Card(page, "输出", "最近一次检查的原始输出；长文本可以全选复制。", 198, 320);
         logs.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
         output = new TextBox();
         output.Multiline = true;
@@ -401,18 +401,18 @@ class SettingsForm : Form
         output.WordWrap = false;
         output.Font = new Font("Consolas", 9.5F);
         output.Left = 14;
-        output.Top = 62;
+        output.Top = 78;
         output.Width = logs.Width - 28;
-        output.Height = logs.Height - 74;
+        output.Height = logs.Height - 92;
         output.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
         output.Tag = "log";
         logs.Controls.Add(output);
         page.Resize += delegate {
             try
             {
-                logs.Height = Math.Max(140, page.ClientSize.Height - 192);
+                logs.Height = Math.Max(160, page.ClientSize.Height - 210);
                 output.Width = logs.Width - 28;
-                output.Height = logs.Height - 74;
+                output.Height = logs.Height - 92;
             }
             catch { }
         };
