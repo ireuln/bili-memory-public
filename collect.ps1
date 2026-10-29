@@ -60,7 +60,9 @@ param(
     [int]$EnrichMax = 0,
     [int]$EnrichDelayMs = 0,
     [int]$Port = 9223,
-    [int]$LoginTimeoutSec = 300
+    [int]$LoginTimeoutSec = 300,
+    [switch]$Dynamic,
+    [int]$DynamicPages = 2
 )
 
 $ErrorActionPreference = 'Stop'
@@ -1308,6 +1310,87 @@ try {
         $raw = Invoke-JsRetry -Port $Port -Expression $expr -TimeoutMs 60000
         Write-Host $raw
         Write-Log ('probe: ' + $Probe + ' -> ' + $raw)
+        Stop-Browser -Port $Port -Proc $browser
+        exit 0
+    }
+
+    if ($Dynamic) {
+        # Special-follow dynamics (t.bilibili.com feed), one compact jsonl per day.
+        # The feed endpoint answers without a WBI signature from inside the page
+        # (probed 2026-10-29: code 0), so this path needs no extra signing code.
+        $dirDyn = Join-Path $DataRoot (Get-DirName $Cfg 'Dynamic' ([string][char]0x52a8 + [char]0x6001))
+        if (-not (Test-Path $dirDyn)) { New-Item -ItemType Directory -Force -Path $dirDyn | Out-Null }
+        $outFile = Join-Path $dirDyn ((Get-Date -Format 'yyyy-MM-dd') + '.jsonl')
+
+        $special = @{}
+        $followFile = Join-Path (Join-Path $DataRoot (Get-DirName $Cfg 'Follow' 'follows')) 'members.jsonl'
+        if (Test-Path $followFile) {
+            foreach ($line in [System.IO.File]::ReadLines($followFile, [System.Text.Encoding]::UTF8)) {
+                if (-not $line.Trim()) { continue }
+                try { $r = $line | ConvertFrom-Json } catch { continue }
+                $isSpecial = ([string]$r.tag -eq ([string][char]0x7279 + [char]0x522b + [char]0x5173 + [char]0x6ce8))
+                if (-not $isSpecial) { try { $isSpecial = ([int]$r.tagid -eq -10) } catch { } }
+                if ($isSpecial) { $special[[string]$r.mid] = [string]$r.uname }
+            }
+        }
+        Write-Log ('dynamic: ' + $special.Count + ' special-follow UP(s)')
+
+        $js = @'
+(async () => {
+  const r = await fetch('__URL__', { credentials: 'include' });
+  const j = await r.json();
+  const d = (j && j.data) || {};
+  const items = (d.items || []).map(function (it) {
+    const a = (it.modules && it.modules.module_author) || {};
+    const dy = (it.modules && it.modules.module_dynamic) || {};
+    const mj = dy.major || {};
+    let t = (dy.desc && dy.desc.text) || (mj.archive && mj.archive.title) || (mj.opus && mj.opus.title) || '';
+    return { id: it.id_str, type: it.type, mid: a.mid, uname: a.name, ts: a.pub_ts, title: String(t || '').slice(0, 100) };
+  });
+  return JSON.stringify({ code: j.code, offset: d.offset || '', has_more: !!d.has_more, items: items });
+})()
+'@
+
+        $base = 'https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?features=itemOpusStyle&page=1'
+        $offset = ''
+        $rows = @()
+        $pages = [Math]::Max(1, $DynamicPages)
+        for ($p = 1; $p -le $pages; $p++) {
+            $u = $base
+            if ($offset) { $u = $u + '&offset=' + [uri]::EscapeDataString($offset) }
+            $expr = $js.Replace('__URL__', $u.Replace('\', '\\').Replace("'", "\'"))
+            $env2 = (Invoke-JsRetry -Port $Port -Expression $expr -TimeoutMs 60000) | ConvertFrom-Json
+            if ([int]$env2.code -ne 0) { Write-Log ('dynamic page ' + $p + ' returned code ' + $env2.code) 'WARN'; break }
+            foreach ($it in @($env2.items)) { if ($it) { $rows += $it } }
+            Write-Log ('dynamic page ' + $p + ': ' + @($env2.items).Count + ' item(s), more=' + $env2.has_more)
+            $offset = [string]$env2.offset
+            if (-not $env2.has_more -or -not $offset) { break }
+        }
+
+        $seen = @{}
+        if (Test-Path $outFile) {
+            foreach ($l in [System.IO.File]::ReadLines($outFile, [System.Text.Encoding]::UTF8)) {
+                if ($l -match '"id":"([^"]+)"') { $seen[$matches[1]] = 1 }
+            }
+        }
+        $enc = New-Object System.Text.UTF8Encoding($false)
+        $matched = @($rows | Where-Object { $special.ContainsKey([string]$_.mid) })
+        $authors = @($rows | ForEach-Object { [string]$_.mid } | Sort-Object -Unique)
+        $added = 0
+        foreach ($it in $rows) {
+            $mid = [string]$it.mid
+            if (-not $mid -or -not $special.ContainsKey($mid)) { continue }
+            $id = [string]$it.id
+            if (-not $id -or $seen.ContainsKey($id)) { continue }
+            $ts = 0
+            try { $ts = [long]$it.ts } catch { }
+            $when = if ($ts -gt 0) { ([datetimeoffset]::FromUnixTimeSeconds($ts)).LocalDateTime.ToString('yyyy-MM-dd HH:mm:ss') } else { '' }
+            $rec = [ordered]@{ id = $id; type = [string]$it.type; mid = $mid; uname = [string]$it.uname; pub_time = $when; ts = $ts; title = [string]$it.title; url = ('https://t.bilibili.com/' + $id) }
+            [System.IO.File]::AppendAllText($outFile, (($rec | ConvertTo-Json -Compress) + "`r`n"), $enc)
+            $seen[$id] = 1
+            $added++
+        }
+        Write-Log ('dynamic: ' + $rows.Count + ' fetched from ' + $authors.Count + ' author(s), ' + $matched.Count + ' from special-follow, ' + $added + ' new, file=' + $outFile)
         Stop-Browser -Port $Port -Proc $browser
         exit 0
     }

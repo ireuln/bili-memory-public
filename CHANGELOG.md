@@ -15,6 +15,13 @@
 
 ### 新增
 
+- `collect.ps1 -Dynamic`（**仅本地**）：抓**特别关注** UP 的动态（`t.bilibili.com` 关注流），
+  存 `<DataRoot>\动态\YYYY-MM-DD.jsonl`，字段 `id / type / mid / uname / pub_time / ts /
+  title / url`，按 `id` 去重、可重复跑。在页面内 `fetch` 该接口不需要 WBI 签名
+  （2026-10-29 实测 `code:0`）；默认取 2 页，`-DynamicPages N` 调。名录取自
+  `关注\members.jsonl` 里 `tag=特别关注`（`tagid=-10`）的那批。
+  实测：68 个特别关注 → 3 页 60 条 / 48 个作者 → 命中 1 条（当天只有 1 个特别关注发了）。
+
 - `content-write.ps1`（**仅本地，不进发布包**）：内容层写入侧。把下载器给你的 `.srt` /
   `.vtt` / `.ass`、弹幕 `.xml`、封面/截图，按 `docs/内容层.md` 规范化进
   `<DataRoot>\content\<BV>\`。`meta.json` 通过 `query.ps1` 取数（不另建元数据源）；
