@@ -1,4 +1,4 @@
-﻿{
+{
   "DataRoot": "D:\\bili-archive",
   "BrowserExe": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "ColdBackup": "D:\\bili-backup",
@@ -6,6 +6,7 @@
   "BackupEncrypt": false,
   "UiLanguage": "zh-CN",
   "LogLevel": "normal",
+  "NetWaitSec": 180,
   "SevenZip": "C:\\Program Files\\7-Zip\\7z.exe",
   "BackupSubdir": "bili-backup",
   "PasswordHintFile": "解密密码提示.txt",

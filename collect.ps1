@@ -306,13 +306,26 @@ function Wait-PageReady {
 param($Ws, [string]$ExpectHost = 'bilibili.com', [int]$TimeoutSec = 30)
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     $last = $null
+    $errHits = 0
     while ((Get-Date) -lt $deadline) {
         try {
             $v = Invoke-Js -Ws $Ws -Expression 'JSON.stringify({s:document.readyState,h:location.href})' -TimeoutMs 8000
             $o = $v | ConvertFrom-Json
             $last = $o.h
             if ($o.s -eq 'complete' -and $o.h -like "*$ExpectHost*") { return $o.h }
-        } catch { $last = $_.Exception.Message }
+            # A browser error page is terminal: the renderer already gave up on
+            # the request, so sitting out the rest of the timeout only burns the
+            # retry budget (2026-10-29 04:00: three attempts, ~63s each, all of
+            # them on chrome-error). Two samples apart because a page in flight
+            # can pass through an error document right before it redirects.
+            if ($o.h -like 'chrome-error://*') {
+                $errHits++
+                if ($errHits -ge 2) { throw ('ERR_PAGE_LOAD: tab is on a browser error page (' + $o.h + ')') }
+            }
+        } catch {
+            if ($_.Exception.Message -like 'ERR_PAGE_LOAD*') { throw }
+            $last = $_.Exception.Message
+        }
         Start-Sleep -Milliseconds 600
     }
     throw "page never reached a usable state (last href: $last)"
@@ -341,6 +354,55 @@ param([int]$Port, [string]$Url = '', [int]$ReadyTimeout = 40)
         $href = Wait-PageReady -Ws $ws -ExpectHost 'bilibili.com' -TimeoutSec $ReadyTimeout
     }
     return [pscustomobject]@{ Ws = $ws; Href = $href }
+}
+
+function Test-NetworkReachable {
+    # Two independent probes on purpose. curl.exe is the reliable one here: a
+    # Windows PowerShell 5.1 process on this machine cannot open an outbound TCP
+    # socket at all (the connect dies with "access denied by socket permissions"
+    # after ~30s, WFP/AV filter), while a curl.exe child of the same process
+    # connects immediately. Invoke-WebRequest is kept as a second opinion
+    # because it goes through .NET's HTTP stack, which is not always blocked the
+    # same way. Either one succeeding means the platform is reachable.
+    # ---------------------------------------------------------------------------
+param([string]$Target = 'https://api.bilibili.com/x/web-interface/nav', [int]$TimeoutSec = 8)
+    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+    if (Test-Path $curl) {
+        try {
+            $code = ('{0}' -f (& $curl -s -o NUL --max-time $TimeoutSec -w '%{http_code}' $Target 2>$null | Out-String)).Trim()
+            if ($code -match '^[1-5][0-9][0-9]$') { return $true }
+        } catch { }
+    }
+    try {
+        $status = [int](Invoke-WebRequest -Uri $Target -UseBasicParsing -TimeoutSec $TimeoutSec).StatusCode
+        if ($status -ge 100) { return $true }
+    } catch { }
+    return $false
+}
+
+function Wait-NetworkReady {
+    # Wait before the browser exists, not inside it. A preflight poll is free;
+    # a failure here reads as "network" in the log instead of "collector broken".
+    # ---------------------------------------------------------------------------
+param([int]$MaxSec = 180, [int]$IntervalSec = 15, [string]$Target = 'https://api.bilibili.com/x/web-interface/nav')
+    if ($MaxSec -le 0) { return $true }
+    $deadline = (Get-Date).AddSeconds($MaxSec)
+    $probe = 0
+    while ($true) {
+        $probe++
+        if (Test-NetworkReachable -Target $Target) {
+            if ($probe -gt 1) { Write-Log ("network reachable after {0} probe(s)" -f $probe) }
+            return $true
+        }
+        $left = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+        if ($left -le 0) {
+            Write-Log ("network still unreachable after {0}s; continuing anyway" -f $MaxSec) 'WARN'
+            return $false
+        }
+        $nap = [Math]::Min($IntervalSec, $left)
+        Write-Log ("network unreachable (probe {0}); retrying in {1}s" -f $probe, $nap) 'WARN'
+        Start-Sleep -Seconds $nap
+    }
 }
 
 function Test-BrowserAlive {
@@ -1181,6 +1243,14 @@ function Invoke-Enrich {
 Write-Log ("=== start | mode={0} port={1} maxpages={2} ===" -f $(if ($Login) {'login'} elseif ($Status) {'status'} else {'collect'}), $Port, $MaxPages)
 
 if (-not (Test-Path $EdgeExe)) { Write-Log "Edge not found at $EdgeExe" 'ERROR'; exit 2 }
+
+# Cheap preflight: when the machine has no usable route, every CDP attempt lands
+# on a browser error page and the run dies without saying why. Wait here first.
+if (-not $Login -and -not $Status) {
+    $netWait = 180
+    if ($Cfg -and $Cfg.NetWaitSec) { $netWait = [int]$Cfg.NetWaitSec }
+    $null = Wait-NetworkReady -MaxSec $netWait -IntervalSec 15
+}
 
 $browser = $null
 try {

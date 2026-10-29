@@ -21,6 +21,7 @@ param(
     [int]$TimeoutMinutes = 60,
     [int]$Retries = 2,
     [int]$RetryDelaySec = 120,
+    [int]$NetWaitSec = 300,
     [switch]$Yes
 )
 
@@ -73,6 +74,60 @@ function Write-Status {
     } catch { }
 }
 
+# Wrapper progress lines used to vanish: a scheduled task discards our stdout,
+# and the run log only held the child's output. That is how a ten-minute gap
+# before the first collector line (2026-10-29 04:00) became unexplainable.
+# Keep our own lines and prepend them to the captured child output instead.
+$script:WrapperLines = New-Object System.Collections.Generic.List[string]
+function Add-RunLog {
+    param([string]$Text)
+    $script:WrapperLines.Add(('{0} [WRAP] {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $Text))
+}
+
+function Test-NetworkReachable {
+    # curl.exe first: a Windows PowerShell 5.1 process on this machine cannot
+    # open an outbound TCP socket (connect dies with "access denied by socket
+    # permissions" after ~30s), while a curl.exe child connects immediately.
+    # Invoke-WebRequest is the second opinion, because .NET's HTTP stack is not
+    # always blocked the same way. Either one succeeding counts as reachable.
+    param([string]$Target = 'https://api.bilibili.com/x/web-interface/nav', [int]$TimeoutSec = 8)
+    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+    if (Test-Path $curl) {
+        try {
+            $code = ('{0}' -f (& $curl -s -o NUL --max-time $TimeoutSec -w '%{http_code}' $Target 2>$null | Out-String)).Trim()
+            if ($code -match '^[1-5][0-9][0-9]$') { return $true }
+        } catch { }
+    }
+    try {
+        $status = [int](Invoke-WebRequest -Uri $Target -UseBasicParsing -TimeoutSec $TimeoutSec).StatusCode
+        if ($status -ge 100) { return $true }
+    } catch { }
+    return $false
+}
+
+function Wait-CollectorNetwork {
+    # Never block a working network, never loop forever on a dead one.
+    param([int]$MaxSec = 300, [int]$IntervalSec = 15)
+    if ($MaxSec -le 0) { return $true }
+    $deadline = (Get-Date).AddSeconds($MaxSec)
+    $probe = 0
+    while ($true) {
+        $probe++
+        if (Test-NetworkReachable) {
+            if ($probe -gt 1) { Add-RunLog ("network reachable after {0} probe(s)" -f $probe) }
+            return $true
+        }
+        $left = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+        if ($left -le 0) {
+            Add-RunLog ("network still unreachable after {0}s; starting anyway" -f $MaxSec)
+            return $false
+        }
+        $nap = [Math]::Min($IntervalSec, $left)
+        Add-RunLog ("network unreachable (probe {0}); retrying in {1}s" -f $probe, $nap)
+        Start-Sleep -Seconds $nap
+    }
+}
+
 function Get-TargetScript {
     switch ($Mode) {
         'history' { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-MaxPages 20' } }
@@ -121,6 +176,9 @@ try {
         $attempt++
         Write-Status @{ mode = $Mode; state = 'running'; attempt = $attempt; exit = $null; started = $startedAt; message = 'running'; log = $runLog }
 
+        Add-RunLog ("attempt {0}/{1} mode={2}" -f $attempt, ($Retries + 1), $Mode)
+        if (-not $diskJob) { $null = Wait-CollectorNetwork -MaxSec $NetWaitSec -IntervalSec 15 }
+
         $errFile = $runLog + '.err'
         $argString = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $target.File
         if ($target.Args) { $argString = $argString + ' ' + $target.Args }
@@ -155,13 +213,15 @@ try {
             if ($null -ne $proc.ExitCode) { $exitCode = [int]$proc.ExitCode } else { $exitCode = 1 }
         }
 
-        # drain and persist the captured output
+        # drain and persist the captured output (our own progress lines first)
         try {
             $stdout = ''
             if ($outTask.Wait(10000)) { $stdout = $outTask.Result }
             $stderr = ''
             if ($errTask.Wait(10000)) { $stderr = $errTask.Result }
-            [System.IO.File]::WriteAllText($runLog, $stdout, (New-Object System.Text.UTF8Encoding($false)))
+            $head = ''
+            if ($script:WrapperLines.Count -gt 0) { $head = (($script:WrapperLines -join "`r`n") + "`r`n") }
+            [System.IO.File]::WriteAllText($runLog, ($head + $stdout), (New-Object System.Text.UTF8Encoding($false)))
             [System.IO.File]::WriteAllText($errFile, $stderr, (New-Object System.Text.UTF8Encoding($false)))
         } catch { }
         $proc.Dispose()
