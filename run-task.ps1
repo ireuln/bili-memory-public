@@ -16,7 +16,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('history', 'fav', 'backup', 'follow', 'cold')]
+    [ValidateSet('history', 'fav', 'backup', 'follow', 'cold', 'dynamic')]
     [string]$Mode = 'history',
     [int]$TimeoutMinutes = 60,
     [int]$Retries = 2,
@@ -131,6 +131,7 @@ function Wait-CollectorNetwork {
 function Get-TargetScript {
     switch ($Mode) {
         'history' { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-MaxPages 20' } }
+        'dynamic' { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Dynamic' } }
         'fav'     { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Fav' } }
         'follow'  { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Follow' } }
         'backup'  { return @{ File = (Join-Path $Root 'backup-package.ps1'); Args = '' } }

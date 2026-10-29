@@ -167,7 +167,7 @@ powershell.exe ... -File .\register-task.ps1 -Sampling off   # 关掉
 
 ## 自动化与容错
 
-三个计划任务，全部经由 `run-task.ps1`：
+四个计划任务，全部经由 `run-task.ps1`：
 
 | 能力 | 说明 |
 |---|---|
@@ -181,6 +181,7 @@ powershell.exe ... -File .\register-task.ps1 -Sampling off   # 关掉
 | 任务 | 时间 |
 |---|---|
 | `DSH-BiliHistory` | 每天 04:00 |
+| `DSH-BiliDynamic` | 每天 04:10（特别关注 UP 的动态，仅本地） |
 | `DSH-BiliFavs` | 每周日 05:00（默认跳过"友情收藏"这类低优先级夹） |
 | `DSH-BiliBackup` | 每周日 06:00 |
 

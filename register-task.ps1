@@ -79,6 +79,7 @@ $TrayLnk = Join-Path $StartupDir $TrayName
 
 $Tasks = @(
     @{ Key = 'History';    Name = 'DSH-BiliHistory'; Mode = 'history'; Cadence = 'daily';  Time = '04:00'; Timeout = 60; Desc = 'Collect Bilibili watch history (daily).' },
+    @{ Key = 'Dynamic';    Name = 'DSH-BiliDynamic'; Mode = 'dynamic'; Cadence = 'daily';  Time = '04:10'; Timeout = 30; Desc = 'Collect special-follow dynamics from the t.bilibili.com feed (daily).' },
     @{ Key = 'Favorites';  Name = 'DSH-BiliFavs';    Mode = 'fav';     Cadence = 'weekly'; Time = '05:00'; Timeout = 90; Desc = 'Refresh Bilibili favorites + invalid timeline (weekly, Sunday).' },
     @{ Key = 'Follows';    Name = 'DSH-BiliFollows'; Mode = 'follow';  Cadence = 'weekly'; Time = '05:40'; Timeout = 30; Desc = 'Refresh follow groups / special follows / recent top uploaders (weekly, Sunday).' },
     @{ Key = 'Backup';     Name = 'DSH-BiliBackup';  Mode = 'backup';  Cadence = 'weekly'; Time = '06:00'; Timeout = 30; Desc = 'Build archive snapshot (weekly, Sunday).' },
@@ -90,6 +91,7 @@ $Tasks = @(
 $Auto = [ordered]@{
     Startup    = 'none'
     History    = 'scheduled'
+    Dynamic    = 'scheduled'
     Favorites  = 'scheduled'
     Follows    = 'scheduled'
     Backup     = 'scheduled'
@@ -248,6 +250,7 @@ if ($Save -and -not $DryRun) {
     $Cfg.Automation = [pscustomobject]@{
         Startup    = $Auto.Startup
         History    = $Auto.History
+        Dynamic    = $Auto.Dynamic
         Favorites  = $Auto.Favorites
         Follows    = $Auto.Follows
         Backup     = $Auto.Backup
@@ -260,5 +263,5 @@ if ($Save -and -not $DryRun) {
 
 Write-Host ''
 Write-Host 'manual runs:'
-Write-Host '  run-task.ps1 -Mode history|fav|follow|backup|cold'
+Write-Host '  run-task.ps1 -Mode history|dynamic|fav|follow|backup|cold'
 Write-Host '  or right-click the tray icon.'

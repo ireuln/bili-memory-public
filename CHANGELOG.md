@@ -22,6 +22,10 @@
   `关注\members.jsonl` 里 `tag=特别关注`（`tagid=-10`）的那批。
   实测：68 个特别关注 → 3 页 60 条 / 48 个作者 → 命中 1 条（当天只有 1 个特别关注发了）。
 
+- 计划任务新增 `DSH-BiliDynamic`（每天 04:10，`run-task.ps1 -Mode dynamic`），与 04:00 的
+  `DSH-BiliHistory` 共用同一个浏览器 profile、同一把单实例锁：历史还没跑完时它会直接让路
+  退出（exit 9），不抢、不杀。`register-task.ps1` 的 `$Tasks` 表已含这一条，`-DryRun` 可先看。
+
 - `content-write.ps1`（**仅本地，不进发布包**）：内容层写入侧。把下载器给你的 `.srt` /
   `.vtt` / `.ass`、弹幕 `.xml`、封面/截图，按 `docs/内容层.md` 规范化进
   `<DataRoot>\content\<BV>\`。`meta.json` 通过 `query.ps1` 取数（不另建元数据源）；
