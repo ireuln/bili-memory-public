@@ -124,7 +124,28 @@ foreach ($f in $archiveFiles) { $archiveBytes += $f.Length }
 $tempDirs = @(Get-ChildItem $env:TEMP -Directory -Filter 'bili-pkg-*' -ErrorAction SilentlyContinue) +
             @(Get-ChildItem $env:TEMP -Directory -Filter 'bili-cold-*' -ErrorAction SilentlyContinue)
 
-$taskLeft = @(Get-ScheduledTask -TaskName 'DSH-Bili*' -ErrorAction SilentlyContinue)
+# A task is ours only when its action points at THIS folder. The delete loop
+# already enforced that; the scope listing must use the same test, otherwise a
+# sandbox copy promises to delete the real install's task and then quietly skips
+# it — the plan would lie about what is going to happen.
+function Test-TaskOwned {
+    param($Task)
+    $act = $Task.Actions | Select-Object -First 1
+    if (-not $act) { return $false }
+    $wd = [string]$act.WorkingDirectory
+    if ($wd) {
+        try {
+            if ([System.IO.Path]::GetFullPath($wd).TrimEnd('\') -eq [System.IO.Path]::GetFullPath($Root).TrimEnd('\')) { return $true }
+        } catch { }
+    }
+    $argLine = [string]$act.Arguments
+    if ($argLine -and $argLine.Contains($Root)) { return $true }
+    return $false
+}
+
+$taskAll = @(Get-ScheduledTask -TaskName 'DSH-Bili*' -ErrorAction SilentlyContinue)
+$taskLeft = @($taskAll | Where-Object { Test-TaskOwned $_ })
+$taskForeign = @($taskAll | Where-Object { -not (Test-TaskOwned $_) })
 $dataSize = ''
 if ($DataRoot) { if (Test-Path $DataRoot) { $dataSize = Get-SizeText $DataRoot } else { $dataSize = '不存在' } }
 $toolSize = Get-SizeText $Root
@@ -142,7 +163,7 @@ Write-Host '  工具目录本身不会被删，最后会告诉你路径和里面
 
 Write-Head 'A · 会自动删除' '不用你确认，都是入口和临时文件。' 'Green'
 
-Write-Item ('计划任务  ' + $taskLeft.Count + ' 条') `
+Write-Item ('计划任务  ' + $taskLeft.Count + ' 条' + $(if ($taskForeign.Count) { '（另有 ' + $taskForeign.Count + ' 条属于其他安装，不会动）' } else { '' })) `
     '每天 04:00 自动采集用的定时任务。' `
     @('删掉后不会再自动跑；你的数据不受影响。')
 
@@ -282,15 +303,7 @@ foreach ($name in $TaskNames) {
     if (-not $t) { continue }
     # Only touch tasks that point at THIS folder: a sandbox/test copy must not
     # delete the real install's task just because the id collides.
-    $act = $t.Actions | Select-Object -First 1
-    $wd = [string]$act.WorkingDirectory
-    $argLine = [string]$act.Arguments
-    $mine = $false
-    if ($wd) {
-        $mine = ([System.IO.Path]::GetFullPath($wd).TrimEnd('\') -eq [System.IO.Path]::GetFullPath($Root).TrimEnd('\'))
-    }
-    if (-not $mine -and $argLine) { $mine = $argLine.Contains($Root) }
-    if (-not $mine) {
+    if (-not (Test-TaskOwned $t)) {
         Write-Host ("    跳过 " + $name + "（属于其他安装）") -ForegroundColor DarkGray
         continue
     }
