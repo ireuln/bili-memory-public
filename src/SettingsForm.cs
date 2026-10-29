@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -104,7 +104,7 @@ class SettingsForm : Form
             using (Pen p = new Pen(Theme.Line)) e.Graphics.DrawLine(p, NavW - 1, 0, NavW - 1, nav.Height);
         };
 
-        string[] names = { "常用功能", "计划与设置", "诊断与帮助" };
+        string[] names = { "常用功能", "计划与设置", "诊断与帮助", "AI 能做什么" };
         navs = new Button[names.Length];
         for (int i = 0; i < names.Length; i++)
         {
@@ -137,10 +137,11 @@ class SettingsForm : Form
         content.Padding = new Padding(20, 16, 20, 16);
         Controls.Add(content);
 
-        pages = new Panel[3];
+        pages = new Panel[4];
         pages[0] = CommonPage();
         pages[1] = SettingsPage();
         pages[2] = DiagPage();
+        pages[3] = AiPage();
         foreach (Panel p in pages)
         {
             p.Dock = DockStyle.Fill;
@@ -430,6 +431,53 @@ class SettingsForm : Form
         f.WrapContents = true;
         parent.Controls.Add(f);
         return f;
+    }
+
+    // ---------------------------------------------------------------- AI 页
+    // 只读一页说明：文字来自 docs\AI-能做什么.md，改文件即可更新，不用重新编译。
+    // 这一页不执行任何命令，也不代替使用者去调用 AI。
+    Panel AiPage()
+    {
+        Panel page = new Panel();
+        page.AutoScroll = true;
+
+        Panel card = Card(page, "AI 能做什么",
+            "这一页只读，不会执行任何操作。写着“可以让 AI 代劳”的事，按你的需要复制给 AI。", 0, 430);
+
+        TextBox box = new TextBox();
+        box.Name = "aiHelpText";
+        box.Multiline = true;
+        box.ReadOnly = true;
+        box.WordWrap = true;
+        box.ScrollBars = ScrollBars.Vertical;
+        box.BorderStyle = BorderStyle.FixedSingle;
+        box.Left = 16;
+        box.Top = 84;
+        box.Width = card.Width - 32;
+        box.Height = card.Height - 100;
+        box.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+        box.Font = new Font("Microsoft YaHei UI", 9.5F);
+        box.Tag = "input";
+        box.Text = LoadHelpText();
+        card.Controls.Add(box);
+        card.Resize += delegate { try { box.Width = card.Width - 32; } catch { } };
+
+        return page;
+    }
+
+    string LoadHelpText()
+    {
+        try
+        {
+            string f = Path.Combine(root, "docs", "AI-能做什么.md");
+            if (File.Exists(f))
+            {
+                string text = File.ReadAllText(f, Encoding.UTF8).Replace("\r\n", "\n");
+                return text.Replace("\n", "\r\n");
+            }
+        }
+        catch { }
+        return "没有找到 docs\\AI-能做什么.md。\r\n\r\n这一页只显示那个文件的内容；把文件放回 docs 目录，再打开设置窗口就会出现。";
     }
 
     // --------------------------------------------------------------- controls
