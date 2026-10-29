@@ -1,6 +1,11 @@
 # GUI smoke for the tray app: temp DataRoot, launch via powershell.exe 5.1,
 # verify window appears, single-instance mutex, clean exit, files touched.
 # ASCII-only on purpose: the product targets PS 5.1.
+#
+#   -MutexSuffix abc   rename the mutex so this run can sit beside a live tray
+#                      (values starting with '-' bind fine: -MutexSuffix -abc)
+#   Beware: "-MutexSuffix=-abc" is NOT supported by PowerShell's -File binder;
+#   it silently binds an empty string, which defeats the isolation. Use a space.
 [CmdletBinding()]
 param(
     [string]$Repo = '',
@@ -12,6 +17,28 @@ $ErrorActionPreference = 'Stop'
 # $PSCommandPath is still empty while PS 5.1 evaluates param defaults, so the
 # repo root has to be resolved after the param block.
 if (-not $Repo) { $Repo = Split-Path -Parent $PSCommandPath }
+
+# Nothing but [A-Za-z0-9_] may reach the mutex name; a suffix that sanitises to
+# nothing means the isolation silently did not happen, so refuse instead.
+if ($MutexSuffix) {
+    $safeSuffix = ($MutexSuffix -replace '[^A-Za-z0-9_]', '')
+    if (-not $safeSuffix) {
+        Write-Host ("-MutexSuffix '" + $MutexSuffix + "' has no usable characters; use something like -MutexSuffix t1") -ForegroundColor Red
+        exit 2
+    }
+    $MutexSuffix = $safeSuffix
+}
+
+# An un-suffixed run shares the mutex with a live tray and then the
+# single-instance probe proves nothing. Say so instead of passing quietly.
+if (-not $MutexSuffix) {
+    $liveTray = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+                  Where-Object { $_.CommandLine -and $_.CommandLine -like '*tray.ps1*' -and $_.CommandLine -notlike '*bili-gui-smoke-*' })
+    if ($liveTray.Count -gt 0) {
+        $pids = ($liveTray | ForEach-Object { $_.ProcessId }) -join ','
+        Write-Host ('warning: a live tray (pid ' + $pids + ') holds the mutex; add -MutexSuffix <tag> for a meaningful run') -ForegroundColor Yellow
+    }
+}
 $stamp = Get-Date -Format 'HHmmss'
 $t = Join-Path $env:TEMP ("bili-gui-smoke-" + $stamp)
 New-Item -ItemType Directory -Path $t -Force | Out-Null
