@@ -1345,7 +1345,9 @@ try {
     const dy = (it.modules && it.modules.module_dynamic) || {};
     const mj = dy.major || {};
     let t = (dy.desc && dy.desc.text) || (mj.archive && mj.archive.title) || (mj.opus && mj.opus.title) || '';
-    return { id: it.id_str, type: it.type, mid: a.mid, uname: a.name, ts: a.pub_ts, title: String(t || '').slice(0, 100) };
+    return { id: it.id_str, type: it.type, mid: a.mid, uname: a.name, ts: a.pub_ts,
+             major_type: (mj.type || ''), additional_type: (dy.additional_type || ''),
+             title: String(t || '').slice(0, 100) };
   });
   return JSON.stringify({ code: j.code, offset: d.offset || '', has_more: !!d.has_more, items: items });
 })()
@@ -1385,7 +1387,7 @@ try {
             $ts = 0
             try { $ts = [long]$it.ts } catch { }
             $when = if ($ts -gt 0) { ([datetimeoffset]::FromUnixTimeSeconds($ts)).LocalDateTime.ToString('yyyy-MM-dd HH:mm:ss') } else { '' }
-            $rec = [ordered]@{ id = $id; type = [string]$it.type; mid = $mid; uname = [string]$it.uname; pub_time = $when; ts = $ts; title = [string]$it.title; url = ('https://t.bilibili.com/' + $id) }
+            $rec = [ordered]@{ id = $id; type = [string]$it.type; mid = $mid; uname = [string]$it.uname; pub_time = $when; ts = $ts; major_type = [string]$it.major_type; additional_type = [string]$it.additional_type; title = [string]$it.title; url = ('https://t.bilibili.com/' + $id) }
             [System.IO.File]::AppendAllText($outFile, (($rec | ConvertTo-Json -Compress) + "`r`n"), $enc)
             $seen[$id] = 1
             $added++
