@@ -19,13 +19,19 @@ foreach ($d in $cfg.Dirs.History, $cfg.Dirs.Fav, $cfg.Dirs.Log) { New-Item -Item
 $cfg | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $t 'config.json') -Encoding UTF8
 @{ mode = 'history'; state = 'ok'; attempt = 1; exit = 0; started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); message = 'ok'; log = '' } | ConvertTo-Json | Set-Content (Join-Path $t 'status.json') -Encoding UTF8
 
-$tp = Join-Path $t 'tray.ps1'
-$txt = Get-Content $tp -Raw -Encoding UTF8
-$txt = $txt.Replace("'Local\BiliMemoryTray'", "'Local\BiliMemoryTray$MutexSuffix'")
-[System.IO.File]::WriteAllText($tp, $txt, (New-Object System.Text.UTF8Encoding($true)))
-
-$ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$p = Start-Process -FilePath $ps -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $tp, '-PopupPreview', '-PreviewSeconds', '30') -PassThru
+# The settings window is the launcher exe's -settings mode. The tray's
+# -PopupPreview card is GDI-painted and has no UIA children, so dumping it
+# proves nothing about the settings page.
+$exe = Get-ChildItem $t -Filter '*.exe' -File |
+    Where-Object { $_.Name -notlike '*-*' } |
+    Sort-Object Length -Descending | Select-Object -First 1
+if (-not $exe) { throw 'launcher exe was not staged' }
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $exe.FullName
+$psi.Arguments = '-settings'
+$psi.WorkingDirectory = $t
+$psi.UseShellExecute = $false
+$p = [System.Diagnostics.Process]::Start($psi)
 Start-Sleep -Seconds $WaitSeconds
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $p.Id)
