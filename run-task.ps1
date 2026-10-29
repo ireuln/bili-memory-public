@@ -16,7 +16,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('history', 'fav', 'backup', 'follow', 'cold', 'dynamic')]
+    [ValidateSet('history', 'fav', 'favq', 'backup', 'follow', 'cold', 'dynamic')]
     [string]$Mode = 'history',
     [int]$TimeoutMinutes = 60,
     [int]$Retries = 2,
@@ -133,6 +133,7 @@ function Get-TargetScript {
         'history' { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-MaxPages 20' } }
         'dynamic' { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Dynamic' } }
         'fav'     { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Fav' } }
+        'favq'    { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Fav -FavIncremental' } }
         'follow'  { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Follow' } }
         'backup'  { return @{ File = (Join-Path $Root 'backup-package.ps1'); Args = '' } }
         'cold'    { return @{ File = (Join-Path $Root 'backup-cold.ps1'); Args = '' } }

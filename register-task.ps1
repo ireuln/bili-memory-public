@@ -81,6 +81,7 @@ $Tasks = @(
     @{ Key = 'History';    Name = 'DSH-BiliHistory'; Mode = 'history'; Cadence = 'daily';  Time = '04:00'; Timeout = 60; Desc = 'Collect Bilibili watch history (daily).' },
     @{ Key = 'Dynamic';    Name = 'DSH-BiliDynamic'; Mode = 'dynamic'; Cadence = 'daily';  Time = '04:10'; Timeout = 30; Desc = 'Collect special-follow dynamics from the t.bilibili.com feed (daily).' },
     @{ Key = 'Favorites';  Name = 'DSH-BiliFavs';    Mode = 'fav';     Cadence = 'weekly'; Time = '05:00'; Timeout = 90; Desc = 'Refresh Bilibili favorites + invalid timeline (weekly, Sunday).' },
+    @{ Key = 'FavQuick';   Name = 'DSH-BiliFavQuick'; Mode = 'favq';   Cadence = 'daily';  Time = '04:20'; Timeout = 20; Desc = 'New favorites only: stop paging at the first known page (daily).' },
     @{ Key = 'Follows';    Name = 'DSH-BiliFollows'; Mode = 'follow';  Cadence = 'weekly'; Time = '05:40'; Timeout = 30; Desc = 'Refresh follow groups / special follows / recent top uploaders (weekly, Sunday).' },
     @{ Key = 'Backup';     Name = 'DSH-BiliBackup';  Mode = 'backup';  Cadence = 'weekly'; Time = '06:00'; Timeout = 30; Desc = 'Build archive snapshot (weekly, Sunday).' },
     @{ Key = 'BackupCold'; Name = 'DSH-BiliCold';    Mode = 'cold';    Cadence = 'weekly'; Time = '06:20'; Timeout = 20; Desc = 'Text-only cold copy of history + favorites (weekly, Sunday).' }
@@ -93,6 +94,7 @@ $Auto = [ordered]@{
     History    = 'scheduled'
     Dynamic    = 'scheduled'
     Favorites  = 'scheduled'
+    FavQuick   = 'scheduled'
     Follows    = 'scheduled'
     Backup     = 'scheduled'
     BackupCold = 'manual'
