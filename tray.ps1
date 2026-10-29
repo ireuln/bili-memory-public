@@ -361,6 +361,10 @@ function Update-Tray {
     # fail -> fail, and a transition check would swallow the second one.
     $failStamp = [string]$s.started
     if ($state -ne 'ok' -and $state -ne 'running' -and $failStamp -and $script:lastFailStamp -ne $failStamp) {
+        # Set the stamp BEFORE the modal notice: MessageBox runs a nested message
+        # loop, so the timer re-enters Update-Tray while the box is open. Without
+        # this the same failure stacks dialog after dialog ("一直在弹").
+        $script:lastFailStamp = $failStamp
         if (Get-Command Show-Notice -ErrorAction SilentlyContinue) {
             # The stored message is a log tail ("ts [INFO] ... | ts [ERROR] ...").
             # Show the last ERROR line only and translate the codes we know: a
