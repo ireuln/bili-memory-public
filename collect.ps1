@@ -41,6 +41,7 @@ param(
     [switch]$Full,
     [switch]$FavFolders,
     [switch]$Fav,
+    [switch]$FavIncremental,
     [string[]]$FavOnly = @(),
     [switch]$NoCover,
     [int]$CoverWidth = 0,
@@ -734,9 +735,11 @@ $JsFavPage = @'
   const MAXPAGES = __MAX_PAGES__;
   const DELAY_MIN = __DELAY_MIN__;
   const DELAY_MAX = __DELAY_MAX__;
+  const INCREMENTAL = __INCREMENTAL__;
+  const KNOWN = new Set(__KNOWN__);
   try {
     const out = [];
-    let pn = 1, pages = 0, exhausted = false;
+    let pn = 1, pages = 0, exhausted = false, stopped = false, fresh = 0;
     while (pages < MAXPAGES) {
       const url = 'https://api.bilibili.com/x/v3/fav/resource/list?media_id=' + MEDIA_ID +
                   '&pn=' + pn + '&ps=20&platform=web&order=mtime&type=0&tid=0';
@@ -748,6 +751,7 @@ $JsFavPage = @'
       const d = j.data || {};
       const medias = d.medias || [];
       for (const m of medias) {
+        if (INCREMENTAL && m.bvid && !KNOWN.has(m.bvid)) { fresh++; }
         const up = m.upper || {};
         const attr = m.attr || 0;
         const ci = m.cnt_info || {};
@@ -773,12 +777,15 @@ $JsFavPage = @'
       }
       pages++;
       if (!d.has_more || medias.length === 0) { exhausted = true; break; }
+      // Incremental: the list is ordered by fav_time desc, so once a whole page
+      // is already on disk there is nothing older worth fetching.
+      if (INCREMENTAL && fresh === 0) { stopped = true; break; }
       pn++;
       await new Promise(function (res) {
         setTimeout(res, DELAY_MIN + Math.floor(Math.random() * Math.max(1, DELAY_MAX - DELAY_MIN)));
       });
     }
-    return JSON.stringify({ ok: true, media_id: MEDIA_ID, list: out, pages: pages, exhausted: exhausted });
+    return JSON.stringify({ ok: true, media_id: MEDIA_ID, list: out, pages: pages, exhausted: exhausted, stopped: stopped });
   } catch (e) {
     return JSON.stringify({ ok: false, error: 'exception', message: String(e), list: [], pages: 0 });
   }
@@ -1017,7 +1024,16 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
         if ($MaxPages -gt 0 -and $pages -gt $MaxPages) { $pages = $MaxPages }
         Write-Log ("folder '{0}' id={1} count={2} pages<={3}" -f $folder.title, $folder.id, $folder.count, $pages)
 
-        $expr = $JsFavPage.Replace('__MEDIA_ID__', [string]$folder.id).Replace('__MAX_PAGES__', [string]$pages).Replace('__DELAY_MIN__', '1200').Replace('__DELAY_MAX__', '2000')
+        # Incremental mode needs the bvids already known for THIS folder; the
+        # list is ordered by fav_time desc, so the first all-known page means
+        # there is nothing new below it.
+        $knownJson = '[]'
+        if ($FavIncremental) {
+            $bv = @($master.Values | Where-Object { [long]$_.folder_id -eq [long]$folder.id -and $_.bvid } |
+                    ForEach-Object { [string]$_.bvid })
+            $knownJson = $(if ($bv.Count -gt 0) { '["' + ($bv -join '","') + '"]' } else { '[]' })
+        }
+        $expr = $JsFavPage.Replace('__MEDIA_ID__', [string]$folder.id).Replace('__MAX_PAGES__', [string]$pages).Replace('__DELAY_MIN__', '1200').Replace('__DELAY_MAX__', '2000').Replace('__INCREMENTAL__', $(if ($FavIncremental) { 'true' } else { 'false' })).Replace('__KNOWN__', $knownJson)
         $timeout = 60000 + ($pages * 2500)
         $raw = Invoke-JsRetry -Port $Port -Expression $expr -TimeoutMs $timeout
         $res = $raw | ConvertFrom-Json
@@ -1026,7 +1042,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
             continue
         }
         $items = @($res.list)
-        Write-Log ("  fetched {0} item(s) over {1} page(s)" -f $items.Count, $res.pages)
+        Write-Log ("  fetched {0} item(s) over {1} page(s){2}" -f $items.Count, $res.pages, $(if ($res.stopped) { ' (incremental stop: page already known)' } else { '' }))
 
         $newCount = 0
         $invCount = 0
