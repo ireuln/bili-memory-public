@@ -683,6 +683,16 @@ if ($wantFav) {
             $upId = 0
             if ($null -ne $rec.upper_mid) { $upId = [int64]$rec.upper_mid }
             $folderName = [string]$rec.folder
+            # A video can sit in several folders; show/scan all of them so
+            # -Folder means "is it still in that folder", not "was it the last
+            # folder we happened to scan".
+            $fl = @($rec.folders)
+            if ($fl.Count -gt 0) {
+                $names = @()
+                if ($folderName) { $names += $folderName }
+                foreach ($x in $fl) { if ($x) { $names += [string]$x } }
+                $folderName = (($names | Select-Object -Unique) -join ' | ')
+            }
 
             $introVal = [string]$rec.intro
             $bvidForText = [string]$rec.bvid

@@ -1056,6 +1056,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
             if ($null -eq $rec) {
                 $rec = [pscustomobject]@{
                     folder_id = [long]$folder.id; folder = [string]$folder.title
+                    folders = @([string]$folder.title)
                     bvid = $it.bvid; aid = [int64]$it.aid; type = $it.type
                     title = $it.title; upper = $it.upper; upper_mid = [int64]$it.upper_mid
                     duration = $it.duration; pubtime = [int64]$it.pubtime; fav_time = [int64]$it.fav_time
@@ -1070,6 +1071,17 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
                 $newCount++
             } else {
                 $rec.last_seen = $now
+                # Same video may sit in several folders; keep the union so a
+                # per-folder query does not depend on scan order.
+                $ftNew = [string]$folder.title
+                $flNew = @($rec.folders)
+                if (-not $flNew -or $flNew.Count -eq 0) {
+                    $flNew = @([string]$rec.folder)
+                    if (-not $rec.PSObject.Properties['folders']) {
+                        $rec | Add-Member -NotePropertyName folders -NotePropertyValue @($flNew) -Force
+                    }
+                }
+                if ($flNew -notcontains $ftNew) { $flNew += $ftNew; $rec.folders = @($flNew) }
                 $rec.folder_id = [long]$folder.id
                 $rec.folder = [string]$folder.title
                 if ($it.title) { $rec.title = $it.title }
@@ -1102,20 +1114,37 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
             $seen = @{}
             foreach ($it in $items) { $seen[(Get-FavKey $it)] = $true }
             $removedCount = 0
+            $ft = [string]$folder.title
             foreach ($k2 in @($master.Keys)) {
                 $rec2 = $master[$k2]
-                if ([long]$rec2.folder_id -ne [long]$folder.id) { continue }
+                # Membership is per folder: leaving one folder is not "removed"
+                # as long as the video is still in another one.
+                $fl2 = @($rec2.folders)
+                if (-not $fl2 -or $fl2.Count -eq 0) {
+                    $fl2 = @([string]$rec2.folder)
+                    # Rows written before the folders array existed have no
+                    # membership list; fall back to their single folder_id.
+                    if ([long]$rec2.folder_id -ne [long]$folder.id) { continue }
+                } elseif ($fl2 -notcontains $ft -and [long]$rec2.folder_id -ne [long]$folder.id) {
+                    continue
+                }
                 $hasProp = $rec2.PSObject.Properties.Name -contains 'removed_at'
                 if ($seen.ContainsKey($k2)) {
                     if ($hasProp -and $rec2.removed_at) { $rec2.removed_at = '' }
-                } else {
-                    if (-not $hasProp) {
-                        $rec2 | Add-Member -NotePropertyName removed_at -NotePropertyValue $now -Force
-                        $removedCount++
-                    } elseif (-not $rec2.removed_at) {
-                        $rec2.removed_at = $now
-                        $removedCount++
-                    }
+                    continue
+                }
+                if (-not $rec2.PSObject.Properties['folders']) {
+                    $rec2 | Add-Member -NotePropertyName folders -NotePropertyValue @($fl2) -Force
+                }
+                $left = @($fl2 | Where-Object { $_ -ne $ft })
+                $rec2.folders = @($left)
+                if ($left.Count -gt 0) { continue }
+                if (-not $hasProp) {
+                    $rec2 | Add-Member -NotePropertyName removed_at -NotePropertyValue $now -Force
+                    $removedCount++
+                } elseif (-not $rec2.removed_at) {
+                    $rec2.removed_at = $now
+                    $removedCount++
                 }
             }
             if ($removedCount -gt 0) { Write-Log ("  {0} item(s) marked removed from this folder" -f $removedCount) }
