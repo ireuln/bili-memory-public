@@ -3,12 +3,15 @@
 # ASCII-only on purpose: the product targets PS 5.1.
 [CmdletBinding()]
 param(
-    [string]$Repo = (Split-Path -Parent $PSCommandPath),
+    [string]$Repo = '',
     [int]$PreviewSeconds = 12,
     [string]$MutexSuffix = ''
 )
 
 $ErrorActionPreference = 'Stop'
+# $PSCommandPath is still empty while PS 5.1 evaluates param defaults, so the
+# repo root has to be resolved after the param block.
+if (-not $Repo) { $Repo = Split-Path -Parent $PSCommandPath }
 $stamp = Get-Date -Format 'HHmmss'
 $t = Join-Path $env:TEMP ("bili-gui-smoke-" + $stamp)
 New-Item -ItemType Directory -Path $t -Force | Out-Null
