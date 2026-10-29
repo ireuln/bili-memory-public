@@ -44,8 +44,14 @@ if (Test-Path $CfgFile) {
 }
 
 $TaskNames = @('DSH-BiliHistory', 'DSH-BiliFavs', 'DSH-BiliFollows', 'DSH-BiliBackup', 'DSH-BiliCold', 'DSH-BiliSample')
+# GetFolderPath returns '' when the folder itself is missing (for example when
+# the Startup folder was deleted by hand), and the Join-Path below would then
+# throw before the uninstaller ever draws a window. Fall back to the documented
+# locations so the tool still runs on such machines.
 $StartupDir = [Environment]::GetFolderPath('Startup')
+if (-not $StartupDir) { $StartupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
 $DesktopDir = [Environment]::GetFolderPath('Desktop')
+if (-not $DesktopDir) { $DesktopDir = Join-Path $env:USERPROFILE 'Desktop' }
 
 $TrayName = if ($Cfg -and $Cfg.TrayShortcutName) { [string]$Cfg.TrayShortcutName } else { 'bili-tray.lnk' }
 $TrayLnk = Join-Path $StartupDir $TrayName

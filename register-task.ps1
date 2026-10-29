@@ -74,6 +74,7 @@ $Cfg = [System.IO.File]::ReadAllText($CfgFile, [System.Text.Encoding]::UTF8) | C
 
 $TrayName = if ($Cfg.TrayShortcutName) { [string]$Cfg.TrayShortcutName } else { 'bili-tray.lnk' }
 $StartupDir = [Environment]::GetFolderPath('Startup')
+if (-not $StartupDir) { $StartupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
 $TrayLnk = Join-Path $StartupDir $TrayName
 
 $Tasks = @(
