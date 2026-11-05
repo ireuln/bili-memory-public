@@ -113,6 +113,7 @@ $TaskDefs = @(
     @{ name = 'DSH-BiliDynamic';  label = 'Dynamic';       mode = 'dynamic'; key = 'Automation.Dynamic' }
     @{ name = 'DSH-BiliFavQuick'; label = 'FavQuick';      mode = 'favq';    key = 'Automation.FavQuick' }
     @{ name = 'DSH-BiliBackup';   label = 'Backup';        mode = 'backup';  key = 'Automation.Backup' }
+    @{ name = 'DSH-BiliWatchUps'; label = 'WatchUps';      mode = 'watchups'; key = 'Automation.WatchUps' }
 )
 
 $script:Cache = @{ tasks = $null; tasksAt = [datetime]::MinValue; history = $null; historyAt = [datetime]::MinValue; deleted = $null; deletedAt = [datetime]::MinValue; deletedKey = ''; covers = $null; coversAt = [datetime]::MinValue; watch = $null; watchAt = [datetime]::MinValue }
@@ -464,6 +465,8 @@ function Get-WatchStates {
                 # The events file is the source of truth; state.json only keeps
                 # counters, so the body has to come from events.jsonl.
                 $gone = New-Object System.Collections.ArrayList
+                $goneBy = @{}
+                $goneOrder = New-Object System.Collections.ArrayList
                 $ev = Join-Path $f.DirectoryName 'events.jsonl'
                 if (Test-Path $ev) {
                     $lines = @(Get-Content $ev -Encoding UTF8 -Tail 400 -ErrorAction SilentlyContinue)
@@ -471,10 +474,14 @@ function Get-WatchStates {
                         if ($ln -notmatch '"kind"\s*:\s*"(confirmed|suspect-gone)"') { continue }
                         try {
                             $o = $ln | ConvertFrom-Json
-                            [void]$gone.Add([pscustomobject]@{ ts = [string]$o.ts; kind = [string]$o.kind; uname = [string]$o.uname; msg = [string]$o.msg; rpid = [string]$o.rpid })
+                            $k = [string]$o.rpid
+                            if (-not $k) { $k = [string]$o.uname + '|' + [string]$o.msg }
+                            if (-not $goneBy.ContainsKey($k)) { [void]$goneOrder.Add($k) }
+                            $goneBy[$k] = [pscustomobject]@{ ts = [string]$o.ts; kind = [string]$o.kind; uname = [string]$o.uname; msg = [string]$o.msg; rpid = [string]$o.rpid }
                         } catch { }
                     }
                 }
+                foreach ($k in $goneOrder) { [void]$gone.Add($goneBy[$k]) }
                 $last = @($gone)
                 if ($last.Count -gt 10) { $last = @($last[($last.Count - 10)..($last.Count - 1)]) }
                 $st | Add-Member -NotePropertyName goneItems -NotePropertyValue $last -Force
@@ -491,6 +498,132 @@ function Get-WatchStatesCached {
     $script:Cache.watch = $v
     $script:Cache.watchAt = $now
     return $v
+}
+
+# ---- UP tracker -------------------------------------------------------------
+# Files live in <DataRoot>\<Dirs.WatchUp> and are maintained by watch-ups.ps1:
+#   state.json / updates.jsonl / last-run.json / progress.json
+function Get-UpDir {
+    $name = 'UP动态'
+    if ($Cfg.Dirs -and $Cfg.Dirs.PSObject.Properties['WatchUp'] -and $Cfg.Dirs.WatchUp) { $name = [string]$Cfg.Dirs.WatchUp }
+    return (Join-Path $DataRoot $name)
+}
+function Read-UpJson([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try { return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } catch { return $null }
+}
+function Get-UpFeedLines([int]$Max) {
+    $file = Join-Path (Get-UpDir) 'updates.jsonl'
+    if ($Max -lt 1) { $Max = 20 }
+    if (-not (Test-Path -LiteralPath $file)) { return @() }
+    try { return @(Get-Content -LiteralPath $file -Encoding UTF8 -Tail $Max -ErrorAction Stop) } catch { return @() }
+}
+function Test-UpPid([int]$ProcId) {
+    if ($ProcId -le 0) { return $false }
+    try { $p = Get-Process -Id $ProcId -ErrorAction Stop; return (-not $p.HasExited) } catch { return $false }
+}
+function Convert-UpInput($In) {
+    if (-not $In) { return $null }
+    $rawMid = ''
+    if ($In.PSObject.Properties['mid']) { $rawMid = [string]$In.mid }
+    if (-not $rawMid -and $In.PSObject.Properties['url']) { $rawMid = [string]$In.url }
+    $mid = ''
+    if ($rawMid -match 'space\.bilibili\.com/(\d+)') { $mid = $Matches[1] }
+    elseif ($rawMid.Trim() -match '^(\d+)$') { $mid = $Matches[1] }
+    if (-not $mid -or $mid.Length -gt 20) { return $null }
+    $name = ''
+    if ($In.PSObject.Properties['name']) { $name = ([string]$In.name).Trim() }
+    $name = [regex]::Replace($name, '[\x00-\x1f]', '')
+    if ($name.Length -gt 40) { $name = $name.Substring(0, 40) }
+    $note = ''
+    if ($In.PSObject.Properties['note']) { $note = ([string]$In.note).Trim() }
+    if ($note.Length -gt 200) { $note = $note.Substring(0, 200) }
+    $enabled = $true
+    if ($In.PSObject.Properties['enabled']) { $enabled = ($In.enabled -ne $false) }
+    $pfx = New-Object System.Collections.ArrayList
+    if ($In.PSObject.Properties['prefixes']) {
+        $raw = $In.prefixes
+        if ($raw -is [string]) { $raw = @($raw -split ',') }
+        foreach ($p in @($raw)) {
+            $s = ([string]$p).Trim()
+            if (-not $s) { continue }
+            if ($s.Length -gt 60) { $s = $s.Substring(0, 60) }
+            if ($pfx.Count -ge 20) { break }
+            if (-not ($pfx -contains $s)) { [void]$pfx.Add($s) }
+        }
+    }
+    return [pscustomobject]@{ mid = $mid; name = $name; prefixes = @($pfx); enabled = [bool]$enabled; note = $note }
+}
+function Get-UpList {
+    $dir = Get-UpDir
+    $state = Read-UpJson (Join-Path $dir 'state.json')
+    $run = Read-UpJson (Join-Path $dir 'last-run.json')
+    $feed = Get-UpFeedLines 300
+    $lastOkByMid = @{}
+    foreach ($ln in $feed) {
+        try {
+            $o = $ln | ConvertFrom-Json
+            if ($o.filtered -eq $true) { continue }
+            $lastOkByMid[[string]$o.mid] = [long]$o.time
+        } catch { }
+    }
+    $skippedMids = @{}
+    if ($run -and $run.PSObject.Properties['skipped'] -and $run.skipped) {
+        foreach ($s in @($run.skipped)) {
+            if (([string]$s) -match '^(\d+)') { $skippedMids[$Matches[1]] = [string]$s }
+        }
+    }
+    $ups = New-Object System.Collections.ArrayList
+    foreach ($w in @($Cfg.WatchUps)) {
+        if (-not $w) { continue }
+        $mid = [string]$w.mid
+        if (-not $mid) { continue }
+        $pfx = @()
+        if ($w.PSObject.Properties['prefixes'] -and $w.prefixes) { $pfx = @($w.prefixes | ForEach-Object { [string]$_ }) }
+        $st = $null
+        if ($state -and $state.PSObject.Properties[$mid]) { $st = $state.$mid }
+        $name = [string]$w.name
+        if (-not $name -and $st -and $st.up) { $name = [string]$st.up }
+        $last = $null
+        if ($st -and $st.lastBvid) {
+            $last = [pscustomobject]@{
+                bvid    = [string]$st.lastBvid
+                title   = [string]$st.lastTitle
+                created = [long]$st.lastCreated
+                url     = ('https://www.bilibili.com/video/' + [string]$st.lastBvid)
+            }
+        }
+        $isNew = $false
+        if ($st -and $st.checkedAt -and $lastOkByMid.ContainsKey($mid)) {
+            $delta = [Math]::Abs([long]$lastOkByMid[$mid] - [long]$st.checkedAt)
+            if ($delta -le 3) { $isNew = $true }
+        }
+        $note = ''
+        if ($w.PSObject.Properties['note']) { $note = [string]$w.note }
+        $enabled = ($w.enabled -ne $false)
+        $checkedAt = 0
+        if ($st -and $st.checkedAt) { $checkedAt = [long]$st.checkedAt }
+        [void]$ups.Add([pscustomobject]@{
+            mid       = $mid
+            name      = $name
+            prefixes  = @($pfx)
+            enabled   = $enabled
+            note      = $note
+            last      = $last
+            isNew     = $isNew
+            checkedAt = $checkedAt
+            error     = $(if ($skippedMids.ContainsKey($mid)) { [string]$skippedMids[$mid] } else { '' })
+        })
+    }
+    return @($ups)
+}
+function Get-UpCooldown {
+    $run = Read-UpJson (Join-Path (Get-UpDir) 'last-run.json')
+    if (-not $run -or -not $run.at) { return 0 }
+    $d = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$run.at
+    if ($d -lt 0) { return 60 }
+    if ($d -lt 60) { return [int](60 - $d) }
+    return 0
 }
 
 function Invoke-ApplyTasks {
@@ -688,6 +821,200 @@ try {
                 $payload = [pscustomobject]@{ schema = $Schema; config = $Cfg }
                 Send-Response $stream 200 'application/json' ($payload | ConvertTo-Json -Depth 12)
             }
+            elseif ($method -eq 'GET' -and $path -eq '/api/ups') {
+                $run = Read-UpJson (Join-Path (Get-UpDir) 'last-run.json')
+                $lastRun = $null
+                if ($run -and $run.at) {
+                    $lastRun = [pscustomobject]@{
+                        at      = [long]$run.at
+                        checked = [int]$run.checked
+                        new     = [int]$run.new
+                        skipped = @($run.skipped)
+                    }
+                }
+                $prog = Read-UpJson (Join-Path (Get-UpDir) 'progress.json')
+                $payload = [pscustomobject]@{
+                    ok       = $true
+                    ups      = @(Get-UpList)
+                    lastRun  = $lastRun
+                    progress = $prog
+                    cooldown = (Get-UpCooldown)
+                }
+                Send-Response $stream 200 'application/json' ($payload | ConvertTo-Json -Depth 8)
+            }
+            elseif ($method -eq 'POST' -and $path -eq '/api/ups') {
+                $req = $null
+                try { $req = $body | ConvertFrom-Json } catch { }
+                $action = ''
+                if ($req -and $req.PSObject.Properties['action']) { $action = [string]$req.action }
+                if ($action -notin @('add', 'remove', 'update')) {
+                    Send-Response $stream 400 'application/json' '{"ok":false,"error":"invalid action"}'
+                    $client.Close()
+                    continue
+                }
+                $list = New-Object System.Collections.ArrayList
+                foreach ($w in @($Cfg.WatchUps)) { if ($w) { [void]$list.Add($w) } }
+                if ($action -eq 'add') {
+                    $up = Convert-UpInput $req.up
+                    if (-not $up) {
+                        Send-Response $stream 400 'application/json' '{"ok":false,"error":"invalid mid"}'
+                        $client.Close()
+                        continue
+                    }
+                    $dup = $false
+                    foreach ($w in $list) { if ([string]$w.mid -eq $up.mid) { $dup = $true } }
+                    if ($dup) {
+                        Send-Response $stream 409 'application/json' '{"ok":false,"error":"duplicate mid"}'
+                        $client.Close()
+                        continue
+                    }
+                    [void]$list.Add([pscustomobject]@{ mid = $up.mid; name = $up.name; prefixes = @($up.prefixes); enabled = [bool]$up.enabled; note = $up.note })
+                }
+                elseif ($action -eq 'remove') {
+                    $mid = ''
+                    if ($req.up -and $req.up.PSObject.Properties['mid']) { $mid = [string]$req.up.mid }
+                    if (-not $mid -and $req.PSObject.Properties['mid']) { $mid = [string]$req.mid }
+                    if ($mid -notmatch '^\d+$') {
+                        Send-Response $stream 400 'application/json' '{"ok":false,"error":"invalid mid"}'
+                        $client.Close()
+                        continue
+                    }
+                    $kept = @($list | Where-Object { [string]$_.mid -ne $mid })
+                    if ($kept.Count -eq $list.Count) {
+                        Send-Response $stream 404 'application/json' '{"ok":false,"error":"not found"}'
+                        $client.Close()
+                        continue
+                    }
+                    $list = New-Object System.Collections.ArrayList
+                    foreach ($w in $kept) { [void]$list.Add($w) }
+                }
+                else {
+                    $up = Convert-UpInput $req.up
+                    if (-not $up) {
+                        Send-Response $stream 400 'application/json' '{"ok":false,"error":"invalid mid"}'
+                        $client.Close()
+                        continue
+                    }
+                    $found = $false
+                    foreach ($w in $list) {
+                        if ([string]$w.mid -eq $up.mid) {
+                            Set-Prop $w 'name' $up.name
+                            Set-Prop $w 'prefixes' @($up.prefixes)
+                            Set-Prop $w 'enabled' ([bool]$up.enabled)
+                            Set-Prop $w 'note' $up.note
+                            $found = $true
+                        }
+                    }
+                    if (-not $found) {
+                        Send-Response $stream 404 'application/json' '{"ok":false,"error":"not found"}'
+                        $client.Close()
+                        continue
+                    }
+                }
+                Set-Prop $Cfg 'WatchUps' @($list)
+                Write-JsonFile $CfgFile $Cfg
+                $payload = [pscustomobject]@{ ok = $true; ups = @(Get-UpList) }
+                Send-Response $stream 200 'application/json' ($payload | ConvertTo-Json -Depth 8)
+            }
+            elseif ($method -eq 'POST' -and $path -eq '/api/ups/check') {
+                $dir = Get-UpDir
+                if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+                $prog = Read-UpJson (Join-Path $dir 'progress.json')
+                $busy = $false
+                if ($prog -and $prog.running) {
+                    if ((Test-UpPid ([int]$prog.pid)) -or (Test-UpPid ([int]$prog.startedPid))) { $busy = $true }
+                }
+                if ($busy) {
+                    Send-Response $stream 409 'application/json' '{"ok":false,"error":"already running"}'
+                    $client.Close()
+                    continue
+                }
+                $wait = Get-UpCooldown
+                if ($wait -gt 0) {
+                    $resp = [pscustomobject]@{ ok = $false; error = 'cooldown'; wait = $wait }
+                    Send-Response $stream 429 'application/json' ($resp | ConvertTo-Json -Depth 3)
+                    $client.Close()
+                    continue
+                }
+                $upsFile = Join-Path $Root 'ups.txt'
+                $total = 0
+                $inner = "& '" + (Join-Path $Root 'watch-ups.ps1') + "'"
+                foreach ($w in @($Cfg.WatchUps)) {
+                    if ($w -and ($w.enabled -ne $false) -and [string]$w.mid) { $total++ }
+                }
+                if ($total -eq 0 -and (Test-Path -LiteralPath $upsFile)) {
+                    $inner = $inner + " -MidsFile '" + $upsFile + "'"
+                    $total = @(Get-Content -LiteralPath $upsFile -Encoding UTF8 | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') }).Count
+                }
+                if ($total -eq 0) {
+                    Send-Response $stream 400 'application/json' '{"ok":false,"error":"no ups configured"}'
+                    $client.Close()
+                    continue
+                }
+                $progPath = Join-Path $dir 'progress.json'
+                $inner = $inner + " -ProgressFile '" + $progPath + "'"
+                $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+                [pscustomobject]@{ running = $true; done = 0; total = $total; current = ''; newCount = 0; errors = @(); startedAt = $stamp; pid = 0 } | ConvertTo-Json -Depth 5 | ForEach-Object { [System.IO.File]::WriteAllText($progPath, $_, $Utf8) }
+                # Launch via -Command, not -File. On this machine sockets opened
+                # by a powershell.exe -File process are denied (WSAEACCES) while
+                # the same script under -Command works; -EncodedCommand is also
+                # rejected by the security software, so keep the command plain.
+                $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                $argLine = '-NoProfile -ExecutionPolicy Bypass -Command "' + $inner + '"'
+                $proc = Start-Process -FilePath $ps -ArgumentList $argLine -WindowStyle Hidden -PassThru
+                if ($proc) {
+                    [pscustomobject]@{ running = $true; done = 0; total = $total; current = ''; newCount = 0; errors = @(); startedAt = $stamp; pid = $proc.Id } | ConvertTo-Json -Depth 5 | ForEach-Object { [System.IO.File]::WriteAllText($progPath, $_, $Utf8) }
+                }
+                $resp = [pscustomobject]@{ ok = $true; jobId = ([guid]::NewGuid().ToString('N')); total = $total }
+                Send-Response $stream 200 'application/json' ($resp | ConvertTo-Json -Depth 3)
+            }
+            elseif ($method -eq 'GET' -and $path -eq '/api/ups/status') {
+                $dir = Get-UpDir
+                $prog = Read-UpJson (Join-Path $dir 'progress.json')
+                $payload = [pscustomobject]@{
+                    ok         = $true
+                    running    = $false
+                    done       = 0
+                    total      = 0
+                    current    = ''
+                    newCount   = 0
+                    errors     = @()
+                    startedAt  = 0
+                    finishedAt = 0
+                    cooldown   = (Get-UpCooldown)
+                }
+                if ($prog) {
+                    $running = $false
+                    if ($prog.running) { $running = $true }
+                    if ($running -and -not ((Test-UpPid ([int]$prog.pid)) -or (Test-UpPid ([int]$prog.startedPid)))) {
+                        $running = $false
+                        $prog.running = $false
+                        try { [System.IO.File]::WriteAllText((Join-Path $dir 'progress.json'), ($prog | ConvertTo-Json -Depth 6), $Utf8) } catch { }
+                    }
+                    $payload.running = $running
+                    if ($prog.done) { $payload.done = [int]$prog.done }
+                    if ($prog.total) { $payload.total = [int]$prog.total }
+                    if ($prog.current) { $payload.current = [string]$prog.current }
+                    if ($prog.newCount) { $payload.newCount = [int]$prog.newCount }
+                    if ($prog.PSObject.Properties['errors']) { $payload.errors = @($prog.errors) }
+                    if ($prog.startedAt) { $payload.startedAt = [long]$prog.startedAt }
+                    if ($prog.PSObject.Properties['finishedAt'] -and $prog.finishedAt) { $payload.finishedAt = [long]$prog.finishedAt }
+                }
+                Send-Response $stream 200 'application/json' ($payload | ConvertTo-Json -Depth 6)
+            }
+            elseif ($method -eq 'GET' -and $path -eq '/api/ups/feed') {
+                $n = 20
+                if ($qs -and $qs -match '(?:^|&)n=(\d+)') { $n = [int]$Matches[1] }
+                if ($n -lt 1) { $n = 1 }
+                if ($n -gt 100) { $n = 100 }
+                $lines = @(Get-UpFeedLines $n)
+                $items = New-Object System.Collections.ArrayList
+                for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+                    try { [void]$items.Add(($lines[$i] | ConvertFrom-Json)) } catch { }
+                }
+                $payload = [pscustomobject]@{ ok = $true; items = @($items) }
+                Send-Response $stream 200 'application/json' ($payload | ConvertTo-Json -Depth 6)
+            }
             elseif ($method -eq 'GET' -and $path -eq '/api/tasks') {
                 $payload = [pscustomobject]@{ tasks = @(Get-TaskStatesCached) }
                 Send-Response $stream 200 'application/json' ($payload | ConvertTo-Json -Depth 8)
@@ -774,6 +1101,29 @@ try {
                 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
                 $arg = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $Root 'watch-comments.ps1') + '" -Bvid ' + $bv + ' -IntervalSec ' + $interval
                 Start-Process -FilePath $ps -ArgumentList $arg -WindowStyle Hidden | Out-Null
+                $script:Cache.watch = $null
+                Send-Response $stream 200 'application/json' '{"ok":true}'
+            }
+            elseif ($method -eq 'POST' -and $path -eq '/api/watch/stop') {
+                $req = $null
+                try { $req = $body | ConvertFrom-Json } catch { }
+                $bv = if ($req -and $req.PSObject.Properties['bvid']) { [string]$req.bvid } else { '' }
+                if ($bv -match '/video/(BV[0-9A-Za-z]+)') { $bv = $Matches[1] }
+                if ($bv -notmatch '^BV[0-9A-Za-z]+$') {
+                    Send-Response $stream 400 'application/json' '{"ok":false,"error":"invalid bvid"}'
+                    $client.Close()
+                    continue
+                }
+                $watchName = '评论监控'
+                if ($Cfg.Dirs.PSObject.Properties['Watch'] -and $Cfg.Dirs.Watch) { $watchName = [string]$Cfg.Dirs.Watch }
+                $src = Join-Path (Join-Path $DataRoot $watchName) $bv
+                if (-not (Test-Path -LiteralPath $src)) {
+                    Send-Response $stream 404 'application/json' '{"ok":false,"error":"not found"}'
+                    $client.Close()
+                    continue
+                }
+                [System.IO.File]::WriteAllText((Join-Path $src 'stop.flag'), '1')
+                Start-Sleep -Seconds 2
                 $script:Cache.watch = $null
                 Send-Response $stream 200 'application/json' '{"ok":true}'
             }

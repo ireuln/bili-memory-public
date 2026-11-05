@@ -153,6 +153,19 @@ try {
         foreach ($r in $win) { $cur[$r.rpid] = $r }
         $minCtime = ($win | Measure-Object -Property ctime -Minimum).Minimum
         $newCount = 0; $suspect = 0
+        # Resolve last round's pending disappears BEFORE tracking new ones.
+        # Otherwise a comment missed for the first time this round would be
+        # written as suspect-gone and immediately confirmed in the same tick,
+        # which is why every vanished comment used to show up twice.
+        foreach ($id in @($pending.Keys)) {
+            if ($cur.ContainsKey($id)) {
+                $evW.WriteLine(([ordered]@{ ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); kind = 'reappeared'; rpid = $id; uname = $pending[$id].uname; msg = $pending[$id].msg } | ConvertTo-Json -Compress))
+                $pending.Remove($id)
+            } else {
+                $evW.WriteLine(([ordered]@{ ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); kind = 'confirmed'; rpid = $id; uname = $pending[$id].uname; ctime = $pending[$id].ctime; msg = $pending[$id].msg } | ConvertTo-Json -Compress))
+                $pending.Remove($id)
+            }
+        }
         foreach ($id in $cur.Keys) {
             if (-not $prev.ContainsKey($id)) {
                 $newCount++; $stats.newTotal++
@@ -170,15 +183,6 @@ try {
                     [void]$recentGone.Insert(0, $ev)
                     while ($recentGone.Count -gt 20) { $recentGone.RemoveAt($recentGone.Count - 1) }
                 }
-            }
-        }
-        foreach ($id in @($pending.Keys)) {
-            if ($cur.ContainsKey($id)) {
-                $evW.WriteLine(([ordered]@{ ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); kind = 'reappeared'; rpid = $id; uname = $pending[$id].uname; msg = $pending[$id].msg } | ConvertTo-Json -Compress))
-                $pending.Remove($id)
-            } else {
-                $evW.WriteLine(([ordered]@{ ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); kind = 'confirmed'; rpid = $id; uname = $pending[$id].uname; msg = $pending[$id].msg } | ConvertTo-Json -Compress))
-                $pending.Remove($id)
             }
         }
         $evW.Flush()

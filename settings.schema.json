@@ -74,6 +74,14 @@
           ]
         },
         {
+          "id": "watchups",
+          "title": "UP 追踪",
+          "desc": "每天检查追踪的 UP 主有没有新投稿；只读、匿名、低频，与采集任务串行。",
+          "items": [
+            { "key": "Automation.WatchUps", "label": "每天自动检查", "type": "automation", "desc": "失败会在「UP 追踪」页标出；点「应用计划任务」后生效" }
+          ]
+        },
+        {
           "id": "times",
           "title": "执行时间",
           "items": [
@@ -83,7 +91,8 @@
             { "key": "Schedule.Favorites", "label": "收藏 · 每周全量", "type": "time", "desc": "每周日几点跑" },
             { "key": "Schedule.Follows", "label": "关注分组", "type": "time", "desc": "每周日几点跑" },
             { "key": "Schedule.Backup", "label": "加密备份", "type": "time", "desc": "每周日几点跑" },
-            { "key": "Schedule.BackupCold", "label": "冷备份", "type": "time", "desc": "每周日几点跑" }
+            { "key": "Schedule.BackupCold", "label": "冷备份", "type": "time", "desc": "每周日几点跑" },
+            { "key": "Schedule.WatchUps", "label": "UP 追踪", "type": "time", "desc": "每天几点跑" }
           ]
         },
         {
@@ -128,6 +137,12 @@
       "title": "评论监控",
       "desc": "常驻进程盯指定视频的新评论与消失评论；只记录“曾经公开、后来消失”的评论。",
       "type": "watch"
+    },
+    {
+      "id": "ups",
+      "title": "UP 追踪",
+      "desc": "按 UP 主追踪新投稿；标题命中前缀才算更新。",
+      "type": "ups"
     },
     {
       "id": "share",

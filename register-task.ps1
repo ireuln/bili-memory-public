@@ -45,6 +45,8 @@ param(
     [string]$Backup = '',
     [ValidateSet('scheduled', 'manual')]
     [string]$BackupCold = '',
+    [ValidateSet('scheduled', 'manual')]
+    [string]$WatchUps = '',
     [switch]$Yes,
     [string]$Sampling = '',
     [switch]$DryRun,
@@ -92,7 +94,8 @@ $Tasks = @(
     @{ Key = 'FavQuick';   Name = 'DSH-BiliFavQuick'; Mode = 'favq';   Cadence = 'daily';  Time = '04:20'; Timeout = 20; Desc = 'New favorites only: stop paging at the first known page (daily).' },
     @{ Key = 'Follows';    Name = 'DSH-BiliFollows'; Mode = 'follow';  Cadence = 'weekly'; Time = '05:40'; Timeout = 30; Desc = 'Refresh follow groups / special follows / recent top uploaders (weekly, Sunday).' },
     @{ Key = 'Backup';     Name = 'DSH-BiliBackup';  Mode = 'backup';  Cadence = 'weekly'; Time = '06:00'; Timeout = 30; Desc = 'Build archive snapshot (weekly, Sunday).' },
-    @{ Key = 'BackupCold'; Name = 'DSH-BiliCold';    Mode = 'cold';    Cadence = 'weekly'; Time = '06:20'; Timeout = 20; Desc = 'Text-only cold copy of history + favorites (weekly, Sunday).' }
+    @{ Key = 'BackupCold'; Name = 'DSH-BiliCold';    Mode = 'cold';    Cadence = 'weekly'; Time = '06:20'; Timeout = 20; Desc = 'Text-only cold copy of history + favorites (weekly, Sunday).' },
+    @{ Key = 'WatchUps';   Name = 'DSH-BiliWatchUps'; Mode = 'watchups'; Cadence = 'daily'; Time = '04:30'; Timeout = 10; Desc = 'Check tracked UP uploads (daily, read-only).' }
 )
 
 # Per-task time overrides live in config.json -> Schedule (HH:mm). Missing keys
@@ -113,6 +116,7 @@ $Auto = [ordered]@{
     Follows    = 'scheduled'
     Backup     = 'scheduled'
     BackupCold = 'manual'
+    WatchUps   = 'scheduled'
 }
 if ($Cfg.Automation) {
     foreach ($k in @($Auto.Keys)) {
@@ -127,6 +131,7 @@ if ($PSBoundParameters.ContainsKey('Favorites'))  { $Auto.Favorites = $Favorites
 if ($PSBoundParameters.ContainsKey('Follows'))    { $Auto.Follows = $Follows }
 if ($PSBoundParameters.ContainsKey('Backup'))     { $Auto.Backup = $Backup }
 if ($PSBoundParameters.ContainsKey('BackupCold')) { $Auto.BackupCold = $BackupCold }
+if ($PSBoundParameters.ContainsKey('WatchUps'))   { $Auto.WatchUps = $WatchUps }
 
 function Remove-TaskSafe {
     param([string]$Name)
@@ -300,6 +305,7 @@ if ($Save -and -not $DryRun) {
         Follows    = $Auto.Follows
         Backup     = $Auto.Backup
         BackupCold = $Auto.BackupCold
+        WatchUps   = $Auto.WatchUps
     }
     if ($Cfg.PSObject.Properties['Sampling']) { $Cfg.Sampling = $samplingMinutes }
     else { $Cfg | Add-Member -NotePropertyName Sampling -NotePropertyValue $samplingMinutes -Force }

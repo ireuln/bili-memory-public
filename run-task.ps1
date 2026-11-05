@@ -16,7 +16,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('history', 'fav', 'favq', 'backup', 'follow', 'cold', 'dynamic')]
+    [ValidateSet('history', 'fav', 'favq', 'backup', 'follow', 'cold', 'dynamic', 'watchups')]
     [string]$Mode = 'history',
     [int]$TimeoutMinutes = 60,
     [int]$Retries = 2,
@@ -47,10 +47,11 @@ if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDi
 # (one profile, one CDP port), while backup/cold only touch the disk and can run
 # alongside a collection instead of being refused.
 $diskJob = $Mode -in @('backup', 'cold')
+$watchJob = ($Mode -eq 'watchups')
 $LockFile = Join-Path $Root $(if ($diskJob) { 'run-backup.lock' } else { 'run.lock' })
 # Separate status slots for the same reason: a backup finishing must not
 # overwrite the "collecting favourites" state the user is watching.
-$StatusFile = Join-Path $Root $(if ($diskJob) { 'status-backup.json' } else { 'status.json' })
+$StatusFile = Join-Path $Root $(if ($diskJob) { 'status-backup.json' } elseif ($watchJob) { 'status-watchups.json' } else { 'status.json' })
 $PsExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 # When launched from a PowerShell 7 host, PSModulePath points at PS7 modules and
@@ -137,6 +138,7 @@ function Get-TargetScript {
         'follow'  { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Follow' } }
         'backup'  { return @{ File = (Join-Path $Root 'backup-package.ps1'); Args = '' } }
         'cold'    { return @{ File = (Join-Path $Root 'backup-cold.ps1'); Args = '' } }
+        'watchups' { return @{ File = (Join-Path $Root 'watch-ups.ps1'); Args = '' } }
     }
 }
 
@@ -182,7 +184,14 @@ try {
         if (-not $diskJob) { $null = Wait-CollectorNetwork -MaxSec $NetWaitSec -IntervalSec 15 }
 
         $errFile = $runLog + '.err'
-        $argString = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $target.File
+        if ($Mode -eq 'watchups') {
+            # watch-ups.ps1 opens sockets. On this machine a powershell.exe
+            # -File process gets WSAEACCES on connect while -Command works, so
+            # this one mode is launched through a command line instead.
+            $argString = '-NoProfile -ExecutionPolicy Bypass -Command "& ''{0}''"' -f $target.File
+        } else {
+            $argString = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $target.File
+        }
         if ($target.Args) { $argString = $argString + ' ' + $target.Args }
 
         # System.Diagnostics rather than Start-Process -PassThru: the latter can

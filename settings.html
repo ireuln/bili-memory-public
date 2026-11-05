@@ -201,6 +201,9 @@
   .fnote { color: var(--muted); font-size: 12px; margin-top: 10px; }
 
   .hidden { display: none !important; }
+
+  .ups-pfx, .ups-st { white-space: nowrap; }
+  .ups-pfx { color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -588,7 +591,7 @@ function renderNav() {
   nav.querySelectorAll('button[data-sec]').forEach(b => b.onclick = () => go(b.dataset.sec));
 }
 function icon(id) {
-  return { overview: '◧', collect: '◫', folders: '☷', tasks: '◷', deleted: '◌', watch: '◉', share: '◈', advanced: '⚙', help: '?' }[id] || '·';
+  return { overview: '◧', collect: '◫', folders: '☷', tasks: '◷', deleted: '◌', watch: '◉', ups: '◎', share: '◈', advanced: '⚙', help: '?' }[id] || '·';
 }
 function go(id) {
   S.section = id;
@@ -707,6 +710,15 @@ function patchLocal(key, value) {
 }
 
 /* ---------- sections ---------- */
+function taskLabel(t) {
+  const m = { History: '观看记录', Dynamic: '动态流', FavQuick: '收藏 · 每日增量', Backup: '加密备份', WatchUps: 'UP 追踪' };
+  return m[t.label] || t.label;
+}
+function taskState(t) {
+  if (!t.installed) return '未注册';
+  const m = { Ready: '就绪', Running: '运行中', Disabled: '已停用', Queued: '排队中', Unknown: '未知' };
+  return m[t.state] || t.state;
+}
 async function renderWatch() {
   main.innerHTML = '<div class="sec on"><div class="sechead">评论监控</div><div class="empty">加载中…</div></div>';
   let list = [];
@@ -748,13 +760,23 @@ async function renderWatch() {
       <div class="kv"><span>最近消失</span><b class="mono">${esc(lastGone)}</b></div>
       <div class="kv"><span>最后采样</span><b class="mono">${esc(w.lastSample || '—')}</b></div>
       ${goneHtml}
-      <div style="padding:8px 14px"><button class="btn" data-trash="${esc(w.bvid)}">移入回收站</button></div>
+      <div style="padding:8px 14px;display:flex;gap:9px">${w.running ? `<button class="btn" data-stop="${esc(w.bvid)}">停止监控</button>` : ''}<button class="btn" data-trash="${esc(w.bvid)}">移入回收站</button></div>
     </section>`;
   }).join('');
   main.innerHTML = `<div class="sec on"><div class="sechead">评论监控</div>
     <div class="secedesc">消失评论的正文列在每张卡下面；原始记录在本地 events.jsonl。消失 ≠ 一定是被删（也可能是隐藏/折叠）。</div>
     ${kpis}${form}${cards}<div id="watch-trash"></div></div>`;
   bindWatchForm();
+  main.querySelectorAll('[data-stop]').forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api('/api/watch/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bvid: b.dataset.stop }) });
+        toast('已发送停止，几秒后刷新', true);
+        setTimeout(renderWatch, 2500);
+      } catch (e) { toast('停止失败：' + e.message, false); b.disabled = false; }
+    };
+  });
   main.querySelectorAll('[data-trash]').forEach(b => {
     b.onclick = async () => {
       b.disabled = true;
@@ -814,6 +836,209 @@ function bindWatchForm() {
     btn.disabled = false; btn.textContent = T('启动');
   };
 }
+/* ---------- UP tracker ---------- */
+let upsEditing = null;
+let upsFormOpen = false;
+let upsPollTimer = null;
+
+function fmtUpsTs(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function upsPrefixText(u) {
+  return (u.prefixes && u.prefixes.length) ? u.prefixes.join('、') : '全部';
+}
+function upsStatusBadge(u) {
+  if (!u.enabled) return '<span class="badge disabled">已暂停</span>';
+  if (u.error) return '<span class="badge missing" title="' + esc(u.error) + '">失败</span>';
+  return '<span class="badge on">追踪中</span>';
+}
+async function upsPost(action, up) {
+  return api('/api/ups', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, up })
+  });
+}
+function upsFormBlock() {
+  return '<section class="grp" id="ups-form" style="' + (upsFormOpen ? '' : 'display:none') + '">' +
+    '<h3>' + (upsEditing ? '编辑 UP' : '添加 UP') + '</h3>' +
+    '<div class="row"><div class="meta"><div class="lbl">mid 或空间链接</div><div class="dsc">例：8272905 或 https://space.bilibili.com/8272905；添加后 mid 不可改，要换只能删了重加。</div></div>' +
+    '<div class="ctl"><input class="txt" id="ups-mid" placeholder="8272905"' + (upsEditing ? ' disabled' : '') + '></div></div>' +
+    '<div class="row"><div class="meta"><div class="lbl">名字</div><div class="dsc">可留空，第一次检测后自动回填</div></div>' +
+    '<div class="ctl"><input class="txt" id="ups-name" placeholder="（可空）"></div></div>' +
+    '<div class="row"><div class="meta"><div class="lbl">标题前缀</div><div class="dsc">逗号分隔；留空 = 所有新投稿都算</div></div>' +
+    '<div class="ctl"><input class="txt" id="ups-prefix" placeholder="【AI全民制作人】, 《癫佬外传2》"></div></div>' +
+    '<div style="padding:12px 14px;display:flex;gap:9px">' +
+    '<button class="btn primary" id="ups-save">' + (upsEditing ? '保存修改' : '添加') + '</button>' +
+    '<button class="btn" id="ups-cancel">取消</button></div></section>';
+}
+async function renderUps() {
+  clearTimeout(upsPollTimer);
+  main.innerHTML = '<div class="sec on"><div class="sechead">UP 追踪</div><div class="empty">加载中…</div></div>';
+  let r;
+  try { r = await api('/api/ups'); }
+  catch (e) {
+    main.innerHTML = '<div class="sec on"><div class="sechead">UP 追踪</div><div class="empty">无法读取：' + esc(e.message) + '</div></div>';
+    return;
+  }
+  const ups = r.ups || [];
+  const prog = r.progress || {};
+  const lastRun = r.lastRun || null;
+  const cooldown = r.cooldown || 0;
+  const running = !!prog.running;
+  const done = prog.done || 0;
+  const total = prog.total || ups.filter(u => u.enabled).length;
+  const pct = total ? Math.round(done / total * 100) : 0;
+  const enabledCount = ups.filter(u => u.enabled).length;
+  const newCount = (prog.newCount != null ? prog.newCount : (lastRun ? lastRun.new : 0)) || 0;
+  const lastText = lastRun ? fmtUpsTs(lastRun.at) : '尚未检查';
+
+  const rows = ups.map(u => {
+    const last = u.last
+      ? '<a href="' + esc(u.last.url) + '" target="_blank" rel="noreferrer">' + esc(u.last.title) + '</a>' +
+        '<div class="mono" style="color:var(--muted);font-size:11.5px">' + fmtUpsTs(u.last.created) + '</div>'
+      : '<span style="color:var(--muted)">—</span>';
+    return '<tr><td><div style="display:flex;align-items:center;gap:7px">' +
+      (u.isNew ? '<span class="dot bad" title="本次检查有新内容"></span>' : '') +
+      '<b>' + esc(u.name || u.mid) + '</b></div>' +
+      '<div class="mono" style="color:var(--muted);font-size:11.5px">' + esc(u.mid) + '</div></td>' +
+      '<td>' + last + '</td>' +
+      '<td class="ups-pfx">' + esc(upsPrefixText(u)) + '</td>' +
+      '<td class="ups-st">' + upsStatusBadge(u) + '</td>' +
+      '<td style="white-space:nowrap"><button class="btn" data-ua="edit" data-mid="' + esc(u.mid) + '">编辑</button>' +
+      '<button class="btn" data-ua="toggle" data-mid="' + esc(u.mid) + '">' + (u.enabled ? '暂停' : '启用') + '</button>' +
+      '<button class="btn" data-ua="del" data-mid="' + esc(u.mid) + '">删除</button></td></tr>';
+  }).join('') || '<tr><td colspan="5" class="empty">还没有追踪任何 UP。点上面的「+ 添加 UP」。</td></tr>';
+
+  const kpis = '<div class="kpi">' +
+    '<div class="k"><div class="v mono">' + ups.length + '</div><div class="t">追踪 UP</div></div>' +
+    '<div class="k"><div class="v mono">' + enabledCount + '</div><div class="t">已启用</div></div>' +
+    '<div class="k"><div class="v mono">' + newCount + '</div><div class="t">本次新增</div></div>' +
+    '<div class="k"><div class="v mono" style="font-size:13px">' + esc(lastText) + '</div><div class="t">上次检查</div></div></div>';
+
+  const toolbar = '<div class="row" style="border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);margin-bottom:16px">' +
+    '<div class="meta"><div class="lbl">' + (running ? '检查中…' : '手动检查') + '</div>' +
+    '<div class="dsc">' + (lastRun ? '上次 ' + fmtUpsTs(lastRun.at) + ' · ' + lastRun.checked + ' 个 UP · 新增 ' + lastRun.new : '还没有检查过') +
+    (cooldown ? ' · 冷却 ' + cooldown + ' 秒' : '') + '</div></div>' +
+    '<div class="ctl"><button class="btn" id="ups-add-btn">+ 添加 UP</button>' +
+    '<button class="btn primary" id="ups-check"' + (running ? ' disabled' : '') + '>检查更新</button></div></div>';
+
+  const progress = '<div id="ups-progress" style="' + (running ? '' : 'display:none') + ';margin-bottom:16px">' +
+    '<div style="height:6px;background:var(--panel2);border-radius:3px;overflow:hidden"><div id="ups-bar" style="height:100%;width:' + pct + '%;background:var(--accent);transition:width .3s"></div></div>' +
+    '<div class="mono" style="color:var(--muted);font-size:11.5px;margin-top:5px" id="ups-progress-text">' + done + '/' + total + ' · 新增 ' + (prog.newCount || 0) + '</div></div>';
+
+  main.innerHTML = '<div class="sec on"><div class="sechead">UP 追踪</div>' +
+    '<div class="secedesc">只读、匿名、低频：查 UP 主的最新投稿。标题命中任一前缀才算“要追的更新”；未命中只记在 updates.jsonl 并标 filtered。</div>' +
+    kpis + toolbar + progress + upsFormBlock() +
+    '<section class="grp"><h3>追踪列表</h3><table><thead><tr><th>UP</th><th>最新作品</th><th>前缀</th><th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></section></div>';
+  bindUps(ups);
+  if (running) upsPollTimer = setTimeout(pollUps, 1200);
+}
+function bindUps(ups) {
+  const addBtn = document.getElementById('ups-add-btn');
+  if (addBtn) addBtn.onclick = () => { upsEditing = null; upsFormOpen = true; renderUps(); };
+  if (upsEditing) {
+    const u = ups.find(x => x.mid === upsEditing);
+    if (u) {
+      document.getElementById('ups-mid').value = u.mid;
+      document.getElementById('ups-name').value = u.name || '';
+      document.getElementById('ups-prefix').value = (u.prefixes || []).join(', ');
+    }
+  }
+  const save = document.getElementById('ups-save');
+  if (save) save.onclick = async () => {
+    const mid = (document.getElementById('ups-mid').value || '').trim();
+    const name = (document.getElementById('ups-name').value || '').trim();
+    const prefixes = (document.getElementById('ups-prefix').value || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (!mid) { toast('先填 mid 或空间链接', false); return; }
+    save.disabled = true;
+    try {
+      if (upsEditing) {
+        const u = ups.find(x => x.mid === upsEditing);
+        await upsPost('update', { mid: upsEditing, name, prefixes, enabled: u ? u.enabled : true, note: u ? u.note : '' });
+        toast('已保存', true);
+      } else {
+        await upsPost('add', { mid, name, prefixes, enabled: true, note: '' });
+        toast('已添加', true);
+      }
+      upsEditing = null; upsFormOpen = false;
+      renderUps();
+    } catch (e) { toast('保存失败：' + e.message, false); save.disabled = false; }
+  };
+  const cancel = document.getElementById('ups-cancel');
+  if (cancel) cancel.onclick = () => { upsEditing = null; upsFormOpen = false; renderUps(); };
+  const check = document.getElementById('ups-check');
+  if (check) check.onclick = async () => {
+    check.disabled = true; check.textContent = '启动中…';
+    try {
+      if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+      await api('/api/ups/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      pollUps();
+    } catch (e) {
+      check.disabled = false; check.textContent = '检查更新';
+      if (e.body && e.body.error === 'cooldown') toast('冷却中，' + e.body.wait + ' 秒后可再检查', false);
+      else if (e.body && e.body.error === 'already running') toast('已经在检查中', false);
+      else toast('检查失败：' + e.message, false);
+    }
+  };
+  main.querySelectorAll('[data-ua]').forEach(b => {
+    b.onclick = async () => {
+      const u = ups.find(x => x.mid === b.dataset.mid);
+      if (!u) return;
+      b.disabled = true;
+      try {
+        if (b.dataset.ua === 'edit') { upsEditing = u.mid; upsFormOpen = true; renderUps(); return; }
+        if (b.dataset.ua === 'toggle') {
+          await upsPost('update', { mid: u.mid, name: u.name, prefixes: u.prefixes, enabled: !u.enabled, note: u.note });
+          toast(u.enabled ? '已暂停' : '已启用', true);
+        } else if (b.dataset.ua === 'del') {
+          if (!confirm('删除 UP ' + (u.name || u.mid) + '？已有的 state/updates 记录不会删。')) { b.disabled = false; return; }
+          await upsPost('remove', { mid: u.mid });
+          toast('已删除', true);
+        }
+        renderUps();
+      } catch (e) { toast('操作失败：' + e.message, false); b.disabled = false; }
+    };
+  });
+}
+async function pollUps() {
+  try {
+    const s = await api('/api/ups/status');
+    const bar = document.getElementById('ups-bar');
+    const txt = document.getElementById('ups-progress-text');
+    const box = document.getElementById('ups-progress');
+    if (box) box.style.display = s.running ? '' : 'none';
+    if (bar && s.total) bar.style.width = Math.round(s.done / s.total * 100) + '%';
+    if (txt) txt.textContent = s.done + '/' + s.total + ' · 新增 ' + (s.newCount || 0) + (s.current ? ' · 正在查 ' + s.current : '');
+    if (s.running) { upsPollTimer = setTimeout(pollUps, 1500); return; }
+    if (s.newCount > 0) {
+      try {
+        const feed = await api('/api/ups/feed?n=20');
+        upsNotify(feed.items || []);
+      } catch (e) { }
+    }
+    renderUps();
+  } catch (e) {
+    upsPollTimer = setTimeout(pollUps, 2500);
+  }
+}
+function upsNotify(items) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const key = 'bili-ups-seen';
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { seen = []; }
+  const fresh = items.filter(it => it && it.bvid && !it.filtered && seen.indexOf(it.bvid) < 0);
+  if (!fresh.length) return;
+  seen = seen.concat(fresh.map(it => it.bvid)).slice(-300);
+  try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) { }
+  fresh.slice(0, 3).forEach(it => {
+    try { new Notification(it.up + ' · ' + it.title, { body: '新投稿', tag: it.bvid }); } catch (e) { }
+  });
+}
+
 async function renderShare() {
   main.innerHTML = '<div class="sec on"><div class="sechead">分享与备份</div><div class="empty">加载中…</div></div>';
   let share = { recent: [] }, covers = null, targets = [];
@@ -850,7 +1075,7 @@ async function renderShare() {
           <option value="last180d">最近 180 天</option>
         </select></div><div class="st"></div></div>
       <div class="row"><div class="meta"><div class="lbl">包含板块</div><div class="dsc">取消勾选会从卡片里删掉对应区块</div></div>
-        <div class="ctl" id="share-secs">${['stats','highlight','topup','tags','covers'].map(k => `<label class="chk"><input type="checkbox" value="${k}" checked> ${k}</label>`).join('')}</div><div class="st"></div></div>
+        <div class="ctl" id="share-secs">${[['stats','统计'],['highlight','高亮'],['topup','UP 排行'],['tags','分区标签'],['covers','封面']].map(([k,label]) => `<label class="chk"><input type="checkbox" value="${k}" checked> ${label}</label>`).join('')}</div><div class="st"></div></div>
       <div style="margin-top:12px"><button class="btn primary" id="share-go">生成分享卡片</button></div>
     </section>
 
@@ -938,11 +1163,19 @@ function renderHelp() {
     ['content\\<BV>\\', T('字幕摘要、弹幕热区、笔记（导入过的才有）')]
   ];
   const frows = files.map(f => `<tr><td class="mono">${esc(f[0])}</td><td>${esc(f[1])}</td></tr>`).join('');
+  const upsHelp = `<section class="grp"><h3>UP 追踪</h3>
+    <ul class="helpl">
+      <li>只读、匿名、低频：查 UP 主的最新投稿，不登录、不写评论。</li>
+      <li>标题命中任一前缀才算「要追的更新」；前缀留空 = 所有新投稿都算。</li>
+      <li>「检查更新」一次跑全部启用的 UP；失败会标红，悬停看原因。</li>
+      <li>定时检测在「定时与自动」里改时间，点「应用计划任务」才生效。</li>
+    </ul></section>`;
   main.innerHTML = `<div class="sec on">
     <div class="sechead">帮助</div>
     <div class="secedesc">给 AI 的提示词，复制即用。前提：那个 AI 能读到你本机的归档目录。</div>
     <section class="grp"><h3>入门五步</h3>${srow}</section>
     ${coverage}
+    ${upsHelp}
     <section class="grp"><h3>能读到什么</h3><table><thead><tr><th>文件</th><th>内容</th></tr></thead><tbody>${frows}</tbody></table></section>
     <section class="grp"><h3>可直接复制的提示词</h3>${prow}</section>
     <section class="grp"><h3>请 AI 别做的事</h3>
@@ -970,6 +1203,7 @@ function renderSection() {
   if (S.section === 'deleted') { renderDeleted(); return; }
   if (S.section === 'folders') { renderFolders(); return; }
   if (S.section === 'watch') { renderWatch(); return; }
+  if (S.section === 'ups') { renderUps(); return; }
   if (S.section === 'share') { renderShare(); return; }
   if (S.section === 'help') { renderHelp(); return; }
   const sec = (S.schema.sections || []).find(s => s.id === S.section);
@@ -980,8 +1214,10 @@ function renderSection() {
   refreshWarns();
 }
 
-function renderOverview() {
+async function renderOverview() {
   const tasks = S.tasks;
+  let upsInfo = null;
+  try { upsInfo = await api('/api/ups'); } catch (e) { upsInfo = null; }
   const hist = S.history || [];
   const today = hist[0] || { runs: 0, ok: 0, fail: 0, added: 0 };
   const week = hist.slice(0, 7).reduce((a, d) => ({ added: a.added + d.added, ok: a.ok + d.ok, fail: a.fail + d.fail }), { added: 0, ok: 0, fail: 0 });
@@ -1003,8 +1239,21 @@ function renderOverview() {
     <div class="dsc">${T('失效时间是两次采集之间推断出来的——B 站不提供真实时间；旧数据一律标为未知，不计入时间范围。')}</div></div>
     <div class="ctl">${rangeButtons()}<button class="btn" onclick="go('deleted')">查看已删除</button></div></div></section>`;
 
+  let upsCard = '';
+  if (upsInfo && upsInfo.ups) {
+    const ups = upsInfo.ups;
+    const enabledCount = ups.filter(u => u.enabled).length;
+    const lr = upsInfo.lastRun;
+    const skipped = lr && lr.skipped ? lr.skipped.length : 0;
+    const lastText = lr ? fmtUpsTs(lr.at) : '从未';
+    upsCard = `<section class="grp"><h3>UP 追踪</h3><div class="row">
+      <div class="meta"><div class="lbl">${enabledCount}/${ups.length} 个启用 · 上次 ${esc(lastText)}</div>
+      <div class="dsc">${skipped ? skipped + ' 个上次检查失败，详见「UP 追踪」' : (lr ? '本次新增 ' + lr.new : '还没有检查过')}</div></div>
+      <div class="ctl"><button class="btn" onclick="go('ups')">打开 UP 追踪</button></div></div></section>`;
+  }
+
   const list = (tasks || []).map(t => `<div class="row"><div class="meta">
-      <div class="lbl">${esc(t.label)} <span class="badge ${String(t.state).toLowerCase()}">${esc(t.installed ? t.state : T('未注册'))}</span></div>
+      <div class="lbl">${esc(taskLabel(t))} <span class="badge ${String(t.state).toLowerCase()}">${esc(taskState(t))}</span></div>
       <div class="dsc">${T('上次')} ${esc(t.lastRun || '—')}　${T('下次')} ${esc(t.nextRun || '—')}</div></div>
       <div class="st ${t.enabled ? '' : 'err'}">${t.enabled ? T('已启用') : T('已停用')}</div></div>`).join('')
     || `<div class="empty">加载中…</div>`;
@@ -1012,7 +1261,7 @@ function renderOverview() {
   main.innerHTML = `<div class="sec on">
     <div class="sechead">概览</div>
     <div class="secedesc">采集状态一眼看完；详细数据在「增量历史」。</div>
-    ${kpis}${deletedCard}
+    ${kpis}${deletedCard}${upsCard}
     <section class="grp"><h3>任务状态</h3>${list}</section>
     <section class="grp"><h3>最近 7 天增量</h3>${historyTable(hist.slice(0, 7), true)}</section>
   </div>`;
@@ -1059,8 +1308,8 @@ async function renderTasks() {
   const table = `<section class="grp"><h3>任务</h3><table><thead><tr>
       <th>任务</th><th>状态</th><th>上次运行</th><th>下次运行</th><th>上次结果</th>
     </tr></thead><tbody>${(S.tasks || []).map(t => `<tr>
-      <td>${esc(t.label)}</td>
-      <td><span class="badge ${String(t.state).toLowerCase()}">${esc(t.installed ? t.state : T('未注册'))}</span></td>
+      <td>${esc(taskLabel(t))}</td>
+      <td><span class="badge ${String(t.state).toLowerCase()}">${esc(taskState(t))}</span></td>
       <td class="mono">${esc(t.lastRun || '—')}</td>
       <td class="mono">${esc(t.nextRun || '—')}</td>
       <td class="mono">${t.lastResult == null ? '—' : esc(t.lastResult)}</td>

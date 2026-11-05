@@ -20,7 +20,18 @@
     "Favorites": "scheduled",
     "Follows": "scheduled",
     "Backup": "scheduled",
-    "BackupCold": "manual"
+    "BackupCold": "manual",
+    "WatchUps": "scheduled"
+  },
+  "Schedule": {
+    "History": "04:00",
+    "Dynamic": "04:10",
+    "FavQuick": "04:20",
+    "Favorites": "05:00",
+    "Follows": "05:40",
+    "Backup": "06:00",
+    "BackupCold": "06:20",
+    "WatchUps": "04:30"
   },
   "WorkspaceFiles": ["AGENTS.md"],
   "LowPriorityFolders": ["友情收藏"],
@@ -38,7 +49,8 @@
     "Dms": "私信",
     "Share": "分享",
     "Download": "下载",
-    "Content": "content"
+    "Content": "content",
+    "WatchUp": "UP动态"
   },
   "Drafts": {
     "dir": "草稿",
@@ -46,6 +58,9 @@
     "shareLabel": "[分享] ",
     "contextTurns": 20
   },
+  "WatchUps": [
+    { "mid": "123456", "name": "示例 UP", "prefixes": ["【AI全民制作人】"], "enabled": true, "note": "" }
+  ],
   "Share": {
     "Headline": "这段时间，我在 B 站花了 {0} 小时",
     "Lead": "{0} 条观看记录，{1} 天有打开，平均看完 {2}%。",
