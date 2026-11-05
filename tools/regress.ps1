@@ -63,7 +63,7 @@ Write-Host ("B-Impression regression  root=" + $Root)
 Write-Host ("log: " + $logFile)
 Start-Transcript -Path $logFile -Force | Out-Null
 
-# --- [1/4] encoding ----------------------------------------------------------
+# --- [1/5] encoding ----------------------------------------------------------
 $enc = Invoke-Step 'check-encoding' {
     $out = & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'tools\check-encoding.ps1') 2>&1
     $code = $LASTEXITCODE
@@ -74,7 +74,7 @@ if ($enc) {
     else { Add-Result 'check-encoding' 'FAIL' (($enc.Out -split "`n" | Where-Object { $_ -match 'NO-BOM|BOM-ONLY|FAILED' } | Select-Object -First 3) -join ' | ') }
 }
 
-# --- [2/4] PSScriptAnalyzer --------------------------------------------------
+# --- [2/5] PSScriptAnalyzer --------------------------------------------------
 if ($SkipAnalyzer) {
     Add-Result 'PSScriptAnalyzer' 'SKIP' 'requested'
 } else {
@@ -129,7 +129,7 @@ $f = Invoke-ScriptAnalyzer -Path "__ROOT__" -Recurse -Settings "__SETTINGS__" -E
     }
 }
 
-# --- [3/4] selftest ----------------------------------------------------------
+# --- [3/5] selftest ----------------------------------------------------------
 $st = Invoke-Step 'selftest' {
     $out = & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'selftest.ps1') -SkipData 2>&1
     [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($out -join "`n") }

@@ -713,9 +713,10 @@ async function renderWatch() {
   const form = watchForm();
   if (!list.length) {
     main.innerHTML = `<div class="sec on"><div class="sechead">评论监控</div>
-      <div class="secedesc">还没有监控中的视频。只记录“曾经公开、后来从可见列表消失”的评论；ShadowBan / 未过审的从未公开，抓不到。弹幕监控已评估为不必要，不做。</div>
-      ${form}</div>`;
+      <div class="secedesc">还没有监控中的视频。只记录“曾经公开、后来从可见列表消失”的评论；ShadowBan / 未过审的从未公开，抓不到。消失 ≠ 一定是被删（也可能是隐藏/折叠）。</div>
+      ${form}<div id="watch-trash"></div></div>`;
     bindWatchForm();
+    loadWatchTrash();
     return;
   }
   const totalNew = list.reduce((a, w) => a + (w.newTotal || 0), 0);
@@ -729,9 +730,13 @@ async function renderWatch() {
     <div class="k"><div class="v mono" style="font-size:13px">${esc(lastSample || '—')}</div><div class="t">最近采样</div></div>
   </div>`;
   const cards = list.map(w => {
-    const gone = w.recentGone || [];
+    const gone = w.goneItems || [];
     const badge = w.running ? '<span class="badge on">运行中</span>' : '<span class="badge">已停止</span>';
-    const lastGone = gone.length ? String(gone[0].ts || '—').slice(0, 16) : '—';
+    const lastGone = gone.length ? String(gone[gone.length - 1].ts || '—').slice(0, 16) : '—';
+    const goneHtml = gone.length
+      ? `<div class="kv" style="border-top:1px solid var(--line)"><span>最近消失的评论（${gone.length}）</span><b></b></div>` +
+        gone.slice().reverse().map(g => `<div class="kv"><span class="mono" style="flex:none;color:var(--bad)">${esc(String(g.ts || '').slice(5, 16))}</span><b style="font-weight:400;text-align:right;white-space:normal;flex:1">${esc(g.uname || '—')}：${esc(String(g.msg || '').slice(0, 160))}</b></div>`).join('')
+      : '';
     return `<section class="grp">
       <h3>${esc(w.title || w.bvid)} ${badge}</h3>
       <div class="kv"><span>BV</span><b class="mono">${esc(w.bvid)}</b></div>
@@ -740,12 +745,48 @@ async function renderWatch() {
       <div class="kv"><span>消失评论</span><b class="mono" style="color:var(--bad)">${w.goneTotal || 0}</b></div>
       <div class="kv"><span>最近消失</span><b class="mono">${esc(lastGone)}</b></div>
       <div class="kv"><span>最后采样</span><b class="mono">${esc(w.lastSample || '—')}</b></div>
+      ${goneHtml}
+      <div style="padding:8px 14px"><button class="btn" data-trash="${esc(w.bvid)}">移入回收站</button></div>
     </section>`;
   }).join('');
   main.innerHTML = `<div class="sec on"><div class="sechead">评论监控</div>
-    <div class="secedesc">只展示整体统计；单条评论内容不在此展开（原始记录在本地 events.jsonl）。消失 ≠ 一定是被删（也可能是隐藏/折叠）。</div>
-    ${kpis}${form}${cards}</div>`;
+    <div class="secedesc">消失评论的正文列在每张卡下面；原始记录在本地 events.jsonl。消失 ≠ 一定是被删（也可能是隐藏/折叠）。</div>
+    ${kpis}${form}${cards}<div id="watch-trash"></div></div>`;
   bindWatchForm();
+  main.querySelectorAll('[data-trash]').forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api('/api/watch/trash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bvid: b.dataset.trash }) });
+        toast('已移入回收站', true);
+        renderWatch();
+      } catch (e) { toast('移入失败：' + e.message, false); b.disabled = false; }
+    };
+  });
+  loadWatchTrash();
+}
+async function loadWatchTrash() {
+  const box = document.getElementById('watch-trash');
+  if (!box) return;
+  try {
+    const r = await api('/api/watch/trash');
+    const items = r.items || [];
+    box.innerHTML = `<section class="grp"><h3>回收站</h3>` + (items.length
+      ? items.map(n => `<div class="kv"><span class="mono">${esc(n)}</span><b><button class="btn" data-restore="${esc(n)}">恢复</button></b></div>`).join('')
+      : '<div class="empty">回收站是空的。移入回收站的记录可以恢复。</div>') + `</section>`;
+    box.querySelectorAll('[data-restore]').forEach(b => {
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await api('/api/watch/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: b.dataset.restore }) });
+          toast('已恢复', true);
+          renderWatch();
+        } catch (e) { toast('恢复失败：' + e.message, false); b.disabled = false; }
+      };
+    });
+  } catch (e) {
+    box.innerHTML = `<div class="empty">回收站读取失败：${esc(e.message)}</div>`;
+  }
 }
 function watchForm() {
   return `<section class="grp"><h3>启动监控</h3>

@@ -206,14 +206,20 @@ if ($NoLogin) {
     Write-Host 'skipped login (-NoLogin). Run collect.ps1 -Login when ready.' -ForegroundColor Yellow
 } else {
     Write-Host ''
-    Write-Host 'A dedicated browser window will open. Scan the QR code to log in to Bilibili.' -ForegroundColor Cyan
-    Write-Host 'The window closes automatically once the login is detected.' -ForegroundColor Cyan
-    if ((Ask 'continue? (y/n)' 'y') -match '^y') {
+    Write-Host 'A dedicated Edge window will open at the Bilibili login page.' -ForegroundColor Cyan
+    Write-Host 'On your phone: Bilibili app -> Me -> scan the QR code in that window.' -ForegroundColor Cyan
+    Write-Host 'Do not close the window by hand: setup closes it once the login is detected.' -ForegroundColor Cyan
+    if ((Ask 'scan the QR code now? (y/n)' 'y') -match '^y') {
         & $PsExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'collect.ps1') -Login
         $code = $LASTEXITCODE
-        if ($code -ne 0) {
-            Write-Host ("login did not complete (exit {0}). Re-run: collect.ps1 -Login" -f $code) -ForegroundColor Yellow
+        if ($code -eq 0) {
+            Write-Host 'signed in.' -ForegroundColor Green
+        } else {
+            Write-Host ("login did not complete (exit {0})." -f $code) -ForegroundColor Yellow
+            Write-Host 'sign in later with: powershell -File .\collect.ps1 -Login' -ForegroundColor Yellow
         }
+    } else {
+        Write-Host 'skipped. sign in later with: powershell -File .\collect.ps1 -Login' -ForegroundColor Yellow
     }
 }
 
@@ -229,6 +235,8 @@ Write-Host '  2. favorites    :  powershell -File .\run-task.ps1 -Mode fav -Time
 Write-Host '  3. choose what is scheduled vs manual: edit config.json -> Automation'
 Write-Host '  4. apply choices:  powershell -File .\register-task.ps1 -DryRun   (then without -DryRun)'
 Write-Host '  5. tray icon    :  powershell -File .\tray.ps1   (or set Automation.Startup = "tray")'
+Write-Host '  6. first backup :  powershell -File .\backup-package.ps1 -Encrypt'
+Write-Host '  7. read data    :  powershell -File .\query.ps1 -Limit 20'
 Write-Host ''
 Write-Host 'first-time users: read docs/ (the capability doc) before relying on the output.' -ForegroundColor Cyan
 Write-Host 'setup finished.' -ForegroundColor Green

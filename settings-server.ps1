@@ -458,7 +458,28 @@ function Get-WatchStates {
     $items = New-Object System.Collections.ArrayList
     if (Test-Path $dir) {
         foreach ($f in @(Get-ChildItem $dir -Recurse -Filter 'state.json' -File -ErrorAction SilentlyContinue)) {
-            try { [void]$items.Add(([System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8) | ConvertFrom-Json)) } catch { }
+            try {
+                $st = [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+                # Recently vanished comments with their text, for the watch page.
+                # The events file is the source of truth; state.json only keeps
+                # counters, so the body has to come from events.jsonl.
+                $gone = New-Object System.Collections.ArrayList
+                $ev = Join-Path $f.DirectoryName 'events.jsonl'
+                if (Test-Path $ev) {
+                    $lines = @(Get-Content $ev -Encoding UTF8 -Tail 400 -ErrorAction SilentlyContinue)
+                    foreach ($ln in $lines) {
+                        if ($ln -notmatch '"kind"\s*:\s*"(confirmed|suspect-gone)"') { continue }
+                        try {
+                            $o = $ln | ConvertFrom-Json
+                            [void]$gone.Add([pscustomobject]@{ ts = [string]$o.ts; kind = [string]$o.kind; uname = [string]$o.uname; msg = [string]$o.msg; rpid = [string]$o.rpid })
+                        } catch { }
+                    }
+                }
+                $last = @($gone)
+                if ($last.Count -gt 10) { $last = @($last[($last.Count - 10)..($last.Count - 1)]) }
+                $st | Add-Member -NotePropertyName goneItems -NotePropertyValue $last -Force
+                [void]$items.Add($st)
+            } catch { }
         }
     }
     return @($items)
@@ -744,6 +765,65 @@ try {
                 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
                 $arg = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $Root 'watch-comments.ps1') + '" -Bvid ' + $bv + ' -IntervalSec ' + $interval
                 Start-Process -FilePath $ps -ArgumentList $arg -WindowStyle Hidden | Out-Null
+                $script:Cache.watch = $null
+                Send-Response $stream 200 'application/json' '{"ok":true}'
+            }
+            elseif ($method -eq 'POST' -and $path -eq '/api/watch/trash') {
+                $req = $null
+                try { $req = $body | ConvertFrom-Json } catch { }
+                $bv = if ($req -and $req.bvid) { [string]$req.bvid } else { '' }
+                if ($bv -notmatch '^BV[0-9A-Za-z]+$') {
+                    Send-Response $stream 400 'application/json' '{"ok":false,"error":"invalid bvid"}'
+                    $client.Close(); continue
+                }
+                $watchName = '评论监控'
+                if ($Cfg.Dirs.PSObject.Properties['Watch'] -and $Cfg.Dirs.Watch) { $watchName = [string]$Cfg.Dirs.Watch }
+                $src = Join-Path (Join-Path $DataRoot $watchName) $bv
+                if (-not (Test-Path -LiteralPath $src)) {
+                    Send-Response $stream 404 'application/json' '{"ok":false,"error":"not found"}'
+                    $client.Close(); continue
+                }
+                $st = $null
+                try { $st = [System.IO.File]::ReadAllText((Join-Path $src 'state.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json } catch { }
+                if ($st -and $st.running) {
+                    [System.IO.File]::WriteAllText((Join-Path $src 'stop.flag'), '1')
+                    Start-Sleep -Seconds 2
+                }
+                $trash = Join-Path (Join-Path $DataRoot $watchName) '.trash'
+                New-Item -ItemType Directory -Force -Path $trash | Out-Null
+                $dest = Join-Path $trash ($bv + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+                Move-Item -LiteralPath $src -Destination $dest -Force
+                $script:Cache.watch = $null
+                Send-Response $stream 200 'application/json' '{"ok":true}'
+            }
+            elseif ($method -eq 'GET' -and $path -eq '/api/watch/trash') {
+                $watchName = '评论监控'
+                if ($Cfg.Dirs.PSObject.Properties['Watch'] -and $Cfg.Dirs.Watch) { $watchName = [string]$Cfg.Dirs.Watch }
+                $trash = Join-Path (Join-Path $DataRoot $watchName) '.trash'
+                $names = @()
+                if (Test-Path -LiteralPath $trash) { $names = @(Get-ChildItem -LiteralPath $trash -Directory | Select-Object -ExpandProperty Name) }
+                $payload = [pscustomobject]@{ items = $names }
+                Send-Response $stream 200 'application/json' ($payload | ConvertTo-Json -Depth 3)
+            }
+            elseif ($method -eq 'POST' -and $path -eq '/api/watch/restore') {
+                $req = $null
+                try { $req = $body | ConvertFrom-Json } catch { }
+                $name = if ($req -and $req.name) { [string]$req.name } else { '' }
+                if ($name -notmatch '^BV[0-9A-Za-z]+-\d{8}-\d{6}$') {
+                    Send-Response $stream 400 'application/json' '{"ok":false,"error":"invalid name"}'
+                    $client.Close(); continue
+                }
+                $watchName = '评论监控'
+                if ($Cfg.Dirs.PSObject.Properties['Watch'] -and $Cfg.Dirs.Watch) { $watchName = [string]$Cfg.Dirs.Watch }
+                $trash = Join-Path (Join-Path $DataRoot $watchName) '.trash'
+                $src = Join-Path $trash $name
+                if (-not (Test-Path -LiteralPath $src)) {
+                    Send-Response $stream 404 'application/json' '{"ok":false,"error":"not found"}'
+                    $client.Close(); continue
+                }
+                $bv = ($name -split '-')[0]
+                $dest = Join-Path (Join-Path $DataRoot $watchName) $bv
+                Move-Item -LiteralPath $src -Destination $dest -Force
                 $script:Cache.watch = $null
                 Send-Response $stream 200 'application/json' '{"ok":true}'
             }

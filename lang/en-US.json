@@ -6,6 +6,7 @@
     "unknown": "Not run yet",
     "menuData": "Data overview",
     "menuWatch": "Comment watch",
+    "menuLogin": "Sign in with QR code",
     "menuHistory": "Collect watch history now",
     "menuFav": "Refresh favorites now",
     "menuFollow": "Refresh follows now",

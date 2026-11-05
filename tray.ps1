@@ -91,6 +91,7 @@ $MenuHelp = Lbl 'menuHelp' 'Open help'
 $MenuSettings = Lbl 'menuSettings' 'Features & settings'
 $MenuUpdate = Lbl 'menuUpdate' 'Check for updates'
 $MenuExit = Lbl 'menuExit' 'Exit'
+$MenuLogin = Lbl 'menuLogin' '扫码登录'
 $MenuData = Lbl 'menuData' '数据速览'
 $MenuWatch = Lbl 'menuWatch' '评论监控'
 $MenuSettingsGroup = Lbl 'menuSettingsGroup' '设置'
@@ -207,6 +208,8 @@ $script:jobScanTick = 0
 # Settings sits alone behind a separator and its own submenu so that a routine
 # action ("collect now") can never be mis-clicked for a configuration change.
 $context = New-Object System.Windows.Forms.ContextMenuStrip
+$miLogin = $context.Items.Add($MenuLogin)
+[void]$context.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $miHistory = $context.Items.Add($MenuHistory)
 $miFav = $context.Items.Add($MenuFav)
 $miFollow = $context.Items.Add($MenuFollow)
@@ -1476,6 +1479,7 @@ function Invoke-Safe {
     }
 }
 
+$miLogin.add_Click({ Invoke-Safe { Start-Login } $MenuLogin })
 $miFav.add_Click({ Invoke-Safe { Start-Run 'fav' } $MenuFav })
 $miFollow.add_Click({ Invoke-Safe { Start-Run 'follow' } $MenuFollow })
 $miReport.add_Click({ Invoke-Safe { Start-ScriptVisible 'report.ps1' } $MenuReport })
@@ -1592,6 +1596,25 @@ $tray.add_MouseMove({
         if (-not $script:hoverAt) { $script:hoverAt = Get-Date }
     } catch { }
 })
+
+function Start-Login {
+    # First-run path: open the dedicated Edge window for the QR login. The
+    # collector closes that window once the login is detected; the tray only
+    # has to say what is happening and log the action.
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $collector = Join-Path $Root 'collect.ps1'
+    if (-not (Test-Path $collector)) {
+        Show-Notice $MenuLogin 'collect.ps1 缺失，无法登录。' 'error'
+        return
+    }
+    Start-Process -FilePath $ps -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $collector + '"'), '-Login'
+    ) | Out-Null
+    Write-AppLog -Cfg $Cfg -Root $Root -Level info -Message 'tray action: collect -Login'
+    try {
+        $tray.ShowBalloonTip(6000, 'B印象', '已打开登录窗口，请用手机 B 站 App 扫码；登录成功后窗口会自动关闭。', [System.Windows.Forms.ToolTipIcon]::Info)
+    } catch { }
+}
 
 function Start-Run {
     param([string]$Mode)
