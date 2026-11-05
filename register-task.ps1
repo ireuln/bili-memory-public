@@ -46,7 +46,7 @@ param(
     [ValidateSet('scheduled', 'manual')]
     [string]$BackupCold = '',
     [switch]$Yes,
-    [string]$Sampling = 'off',
+    [string]$Sampling = '',
     [switch]$DryRun,
     [switch]$Save
 )
@@ -72,6 +72,14 @@ $CfgFile = Join-Path $Root 'config.json'
 if (-not (Test-Path $CfgFile)) { throw 'config.json missing; run setup.ps1 first' }
 $Cfg = [System.IO.File]::ReadAllText($CfgFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 
+# Sampling lives in config.json as a number of minutes (0 = off). A CLI value
+# still wins, so the old "-Sampling 30" invocation keeps working.
+$cfgSampling = 0
+if ($Cfg.PSObject.Properties['Sampling'] -and $null -ne $Cfg.Sampling) { $cfgSampling = [int]$Cfg.Sampling }
+if ([string]::IsNullOrEmpty($Sampling)) {
+    $Sampling = if ($cfgSampling -gt 0) { [string]$cfgSampling } else { 'off' }
+}
+
 $TrayName = if ($Cfg.TrayShortcutName) { [string]$Cfg.TrayShortcutName } else { 'bili-tray.lnk' }
 $StartupDir = [Environment]::GetFolderPath('Startup')
 if (-not $StartupDir) { $StartupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
@@ -86,6 +94,13 @@ $Tasks = @(
     @{ Key = 'Backup';     Name = 'DSH-BiliBackup';  Mode = 'backup';  Cadence = 'weekly'; Time = '06:00'; Timeout = 30; Desc = 'Build archive snapshot (weekly, Sunday).' },
     @{ Key = 'BackupCold'; Name = 'DSH-BiliCold';    Mode = 'cold';    Cadence = 'weekly'; Time = '06:20'; Timeout = 20; Desc = 'Text-only cold copy of history + favorites (weekly, Sunday).' }
 )
+
+# Per-task time overrides live in config.json -> Schedule (HH:mm). Missing keys
+# fall back to the defaults above so older configs keep working.
+$ScheduleMap = @{}
+if ($Cfg.PSObject.Properties['Schedule'] -and $Cfg.Schedule) {
+    foreach ($sp in $Cfg.Schedule.PSObject.Properties) { $ScheduleMap[$sp.Name] = [string]$sp.Value }
+}
 
 # Defaults preserve the old behaviour: collection + weekly snapshot scheduled,
 # cold copy manual, no tray autostart.
@@ -138,13 +153,16 @@ if ($Unregister) {
 }
 
 # ---- optional high-frequency sampling (OFF by default) -------------------
+$samplingMinutes = 0
+# ---- optional high-frequency sampling (OFF by default) -------------------
 if ($Sampling -ne 'off') {
     $minutes = 0
-    if (-not [int]::TryParse($Sampling, [ref]$minutes) -or $minutes -lt 15) {
-        Write-Host 'Sampling needs a whole number of minutes, 15 or more. Example: -Sampling 30' -ForegroundColor Red
+    if (-not [int]::TryParse($Sampling, [ref]$minutes) -or $minutes -lt 5) {
+        Write-Host 'Sampling needs a whole number of minutes, 5 or more. Example: -Sampling 30' -ForegroundColor Red
         Write-Host 'Nothing was changed.' -ForegroundColor Red
         exit 2
     }
+    $samplingMinutes = $minutes
     $perDay = [int](1440 / $minutes)
     Write-Host ''
     Write-Host '================ WARNING ================' -ForegroundColor Yellow
@@ -154,6 +172,10 @@ if ($Sampling -ne 'off') {
     Write-Host '      raises the chance of rate limiting, temporary blocks, or the' -ForegroundColor Yellow
     Write-Host '      platform invalidating your session. There is no guarantee that' -ForegroundColor Yellow
     Write-Host '      a blocked account is recoverable by this tool.' -ForegroundColor Yellow
+    if ($minutes -lt 15) {
+        Write-Host ('EXTRA RISK: {0} min is below the 15 min safety line; rate limits' -f $minutes) -ForegroundColor Red
+        Write-Host '            and session invalidation become likely.' -ForegroundColor Red
+    }
     Write-Host 'GAIN: finer progress samples, so you can tell replays and drop-off' -ForegroundColor Yellow
     Write-Host '      points apart. Nothing more is collected per run.' -ForegroundColor Yellow
     Write-Host ('Turn it off with: -Sampling off') -ForegroundColor Yellow
@@ -181,10 +203,8 @@ if ($Sampling -ne 'off') {
             -Description ("High-frequency history sampling every {0} min. Risk: rate limiting / session invalidation." -f $minutes) | Out-Null
     }
     Write-Host ("registered DSH-BiliSample: every {0} min" -f $minutes) -ForegroundColor Green
-    exit 0
 }
-
-if (Get-ScheduledTask -TaskName 'DSH-BiliSample' -ErrorAction SilentlyContinue) {
+elseif (Get-ScheduledTask -TaskName 'DSH-BiliSample' -ErrorAction SilentlyContinue) {
     if (-not $DryRun) { Disable-ScheduledTask -TaskName 'DSH-BiliSample' | Out-Null }
     Write-Host 'DSH-BiliSample exists but is disabled.'
 }
@@ -211,10 +231,11 @@ foreach ($t in $Tasks) {
     $argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Mode {1} -TimeoutMinutes {2}' -f $Runner, $t.Mode, $t.Timeout
     if ($t.Mode -eq 'backup' -or $t.Mode -eq 'cold') { $argLine = $argLine + ' -Yes' }
     $action = New-ScheduledTaskAction -Execute $PsExe -Argument $argLine -WorkingDirectory $Root
+    $runTime = if ($ScheduleMap.ContainsKey($t.Key)) { $ScheduleMap[$t.Key] } else { $t.Time }
     if ($t.Cadence -eq 'daily') {
-        $trigger = New-ScheduledTaskTrigger -Daily -At $t.Time
+        $trigger = New-ScheduledTaskTrigger -Daily -At $runTime
     } else {
-        $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At $t.Time
+        $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At $runTime
     }
     if ($DryRun) {
         Write-Host ('  would register ({0} {1})' -f $t.Cadence, $t.Time)
@@ -275,10 +296,13 @@ if ($Save -and -not $DryRun) {
         History    = $Auto.History
         Dynamic    = $Auto.Dynamic
         Favorites  = $Auto.Favorites
+        FavQuick   = $Auto.FavQuick
         Follows    = $Auto.Follows
         Backup     = $Auto.Backup
         BackupCold = $Auto.BackupCold
     }
+    if ($Cfg.PSObject.Properties['Sampling']) { $Cfg.Sampling = $samplingMinutes }
+    else { $Cfg | Add-Member -NotePropertyName Sampling -NotePropertyValue $samplingMinutes -Force }
     $json = $Cfg | ConvertTo-Json -Depth 10
     [System.IO.File]::WriteAllText($CfgFile, $json, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ('saved choices to ' + $CfgFile)

@@ -57,6 +57,12 @@ $TrayName = if ($Cfg -and $Cfg.TrayShortcutName) { [string]$Cfg.TrayShortcutName
 $TrayLnk = Join-Path $StartupDir $TrayName
 $DesktopName = if ($Cfg -and $Cfg.ShortcutName) { [string]$Cfg.ShortcutName } else { 'bili-archive-latest.lnk' }
 $DesktopLnk = Join-Path $DesktopDir $DesktopName
+# Program shortcuts created by setup.ps1 (name built from code points).
+$AppName = [string][char]0x5370 + [string][char]0x8C61
+$AppLnk = Join-Path $DesktopDir ('B' + $AppName + '.lnk')
+$ProgramsDir = [Environment]::GetFolderPath('Programs')
+if (-not $ProgramsDir) { $ProgramsDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs' }
+$AppMenuDir = Join-Path $ProgramsDir $AppName
 
 $DataRoot = if ($Cfg -and $Cfg.DataRoot) { [string]$Cfg.DataRoot } else { '' }
 $BackupDirs = @()
@@ -317,7 +323,7 @@ Write-Host ''
 Write-Host '  · 删除快捷方式' -ForegroundColor DarkGray
 $removedLinks = 0
 $ownedRoots = @($Root, $DataRoot) + $BackupDirs
-foreach ($lnk in @($TrayLnk, $DesktopLnk)) {
+foreach ($lnk in @($TrayLnk, $DesktopLnk, $AppLnk)) {
     if (-not (Test-Path $lnk)) { continue }
     # Skip a shortcut that points somewhere this install does not own, so a copy
     # carrying another install's config cannot wipe its desktop link.
@@ -342,6 +348,22 @@ foreach ($lnk in @($TrayLnk, $DesktopLnk)) {
     $removedLinks++
 }
 if ($removedLinks -eq 0) { Write-Host '    本来就没有' -ForegroundColor DarkGray }
+if (Test-Path $AppMenuDir) {
+    $ownedMenu = $true
+    try {
+        $sh = New-Object -ComObject WScript.Shell
+        foreach ($m in @(Get-ChildItem $AppMenuDir -Filter '*.lnk' -File -ErrorAction SilentlyContinue)) {
+            $target = [string]$sh.CreateShortcut($m.FullName).TargetPath
+            if ($target -and -not $target.StartsWith([System.IO.Path]::GetFullPath($Root), [StringComparison]::OrdinalIgnoreCase)) { $ownedMenu = $false }
+        }
+    } catch { }
+    if ($ownedMenu) {
+        Remove-Item $AppMenuDir -Recurse -Force
+        Write-Host ('    已删除 ' + $AppName + '（开始菜单）')
+    } else {
+        Write-Host ('    跳过 ' + $AppName + '（开始菜单指向其他位置）') -ForegroundColor DarkGray
+    }
+}
 
 if ($tempDirs.Count -gt 0) {
     Write-Host ''

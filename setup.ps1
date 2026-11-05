@@ -20,6 +20,8 @@ param(
     [switch]$Yes,
     [switch]$NoLogin,
     [switch]$NoBackup,
+    [switch]$NoDesktopShortcut,
+    [switch]$NoStartMenuShortcut,
     [switch]$Force
 )
 
@@ -149,6 +151,46 @@ if ($cfg.PSObject.Properties['Automation']) {
     $trayAnswer = Ask 'start tray icon at logon? (y/n)' 'n'
     if ($trayAnswer -match '^y') { $cfg.Automation.Startup = 'tray' } else { $cfg.Automation.Startup = 'none' }
 }
+
+# ---- shortcuts -----------------------------------------------------------
+# Optional entry points. The launcher name is CJK, so build it from code
+# points: this script is ASCII-only on purpose (see the encoding note above).
+$appName = [string][char]0x5370 + [string][char]0x8C61
+$exePath = Join-Path $Root ('bin\B' + $appName + '.exe')
+if (Test-Path $exePath) { $shortcutTarget = $exePath } else { $shortcutTarget = Join-Path $Root 'start.cmd' }
+
+function New-ProgramShortcut {
+    param([string]$LinkPath, [string]$TargetPath, [string]$WorkDir)
+    $parent = Split-Path -Parent $LinkPath
+    if ($parent -and -not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $sh = New-Object -ComObject WScript.Shell
+    $s = $sh.CreateShortcut($LinkPath)
+    $s.TargetPath = $TargetPath
+    $s.WorkingDirectory = $WorkDir
+    $s.Description = 'B impression - local Bilibili archive'
+    $s.Save()
+}
+
+$madeDesktop = $false
+$madeStartMenu = $false
+if (-not $NoDesktopShortcut -and ((Ask 'create a desktop shortcut? (y/n)' 'y') -match '^y')) {
+    $desk = [Environment]::GetFolderPath('Desktop')
+    if (-not $desk) { $desk = Join-Path $env:USERPROFILE 'Desktop' }
+    New-ProgramShortcut -LinkPath (Join-Path $desk ('B' + $appName + '.lnk')) -TargetPath $shortcutTarget -WorkDir $Root
+    $madeDesktop = $true
+    Write-Host 'desktop shortcut created.'
+}
+if (-not $NoStartMenuShortcut -and ((Ask 'create a start menu shortcut? (y/n)' 'y') -match '^y')) {
+    $programs = [Environment]::GetFolderPath('Programs')
+    if (-not $programs) { $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs' }
+    New-ProgramShortcut -LinkPath (Join-Path (Join-Path $programs $appName) ('B' + $appName + '.lnk')) -TargetPath $shortcutTarget -WorkDir $Root
+    $madeStartMenu = $true
+    Write-Host 'start menu shortcut created.'
+}
+$shortcuts = [pscustomobject]@{ Desktop = $madeDesktop; StartMenu = $madeStartMenu }
+if ($cfg.PSObject.Properties['Shortcuts']) { $cfg.Shortcuts = $shortcuts }
+else { $cfg | Add-Member -NotePropertyName Shortcuts -NotePropertyValue $shortcuts -Force }
+
 $json = $cfg | ConvertTo-Json -Depth 10
 $cfgParent = Split-Path -Parent $ConfigFile
 if ($cfgParent -and -not (Test-Path $cfgParent)) { New-Item -ItemType Directory -Force -Path $cfgParent | Out-Null }

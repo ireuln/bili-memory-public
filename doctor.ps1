@@ -102,6 +102,20 @@ function Test-Has {
     return [bool]($Obj -and $Obj.PSObject.Properties[$Name])
 }
 
+function Read-LinesShared {
+    # A collection run may be replacing the master table while doctor reads it,
+    # so share the handle instead of taking an exclusive-share read lock.
+    param([string]$Path)
+    $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+    try {
+        while ($null -ne ($line = $sr.ReadLine())) { $line }
+    } finally {
+        $sr.Dispose()
+        $fs.Dispose()
+    }
+}
+
 function Get-AgeDays {
     param([datetime]$When)
     return [math]::Round(((Get-Date) - $When).TotalDays, 2)
@@ -351,7 +365,7 @@ if (Test-Path $DirFav) {
     $masterPath = Join-Path $DirFav $MasterFile
     if (Test-Path $masterPath) {
         $favSeen = @{}
-        foreach ($line in [System.IO.File]::ReadLines($masterPath)) {
+        foreach ($line in (Read-LinesShared $masterPath)) {
             if ([string]::IsNullOrWhiteSpace($line)) { continue }
             $row = $null
             try { $row = $line | ConvertFrom-Json } catch { $favBad++; continue }
@@ -603,8 +617,44 @@ if (Test-Path $statePath) {
     }
 }
 
+# last-result.json is only written when a collection succeeds, so an expired
+# login or a CDP failure left it looking healthy. status.json is written by
+# run-task.ps1 on every run (ok / fail / running); read it before last-result.
+$statusPath = Join-Path $PSScriptRoot 'status.json'
+$lastState = ''
+$lastMode = ''
+$lastRunExit = $null
+$lastRunEnd = ''
+if (Test-Path $statusPath) {
+    $st = $null
+    try { $st = [System.IO.File]::ReadAllText($statusPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } catch { }
+    if ($st) {
+        if (Test-Has $st 'state') { $lastState = [string]$st.state }
+        if (Test-Has $st 'mode') { $lastMode = [string]$st.mode }
+        if (Test-Has $st 'exit') { $lastRunExit = $st.exit }
+        if (Test-Has $st 'ended') { $lastRunEnd = [string]$st.ended }
+    }
+}
+
 $resultPath = Join-Path $DataRoot 'last-result.json'
-if (Test-Path $resultPath) {
+if ($lastState -eq 'fail') {
+    $exitText = '?'
+    if ($null -ne $lastRunExit) { $exitText = [string][int]$lastRunExit }
+    $script:Counts['lastRunExit'] = $lastRunExit
+    Add-Result 'lastrun' 'WARN' ('last run FAILED (mode=' + $lastMode + ', exit=' + $exitText + ')')
+} elseif ($lastState -eq 'running') {
+    Add-Result 'lastrun' 'INFO' ('run in progress (mode=' + $lastMode + ')')
+} elseif ($lastState -eq 'ok' -and $lastRunEnd) {
+    $runAge = [double]::MaxValue
+    try { $runAge = [math]::Round(((Get-Date) - ([datetime]$lastRunEnd)).TotalDays, 2) } catch { }
+    $script:Counts['lastRunExit'] = 0
+    $script:Counts['lastRunAgeDays'] = $runAge
+    if ($runAge -gt $StaleDays) {
+        Add-Result 'lastrun' 'WARN' ('last run (' + $lastMode + ') finished ' + $runAge + ' day(s) ago')
+    } else {
+        Add-Result 'lastrun' 'OK' ('last run (' + $lastMode + ') exit 0, ' + $runAge + ' day(s) ago')
+    }
+} elseif (Test-Path $resultPath) {
     $last = $null
     try { $last = [System.IO.File]::ReadAllText($resultPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } catch { }
     if (-not $last) {

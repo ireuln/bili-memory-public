@@ -552,10 +552,10 @@ $JsFavFolders = @'
     const j = await r.json();
     if (j.code !== 0) { return JSON.stringify({ ok: false, error: 'api', code: j.code, message: j.message }); }
     const list = (j.data && j.data.list) || [];
+    // Keep the API order: it is the user's own folder order on Bilibili.
     const folders = list.map(function (f) {
       return { id: f.id, fid: f.fid, title: f.title, count: f.media_count, attr: f.attr, state: f.state };
     });
-    folders.sort(function (a, b) { return (b.count || 0) - (a.count || 0); });
     return JSON.stringify({ ok: true, mid: mid, uname: nj.data.uname || '', folders: folders });
   } catch (e) { return JSON.stringify({ ok: false, error: 'exception', message: String(e) }); }
 })()
@@ -672,6 +672,37 @@ param([string]$Mode, [int]$ExitCode, [hashtable]$Extra)
         $path = Join-Path $DataRoot 'last-result.json'
         [System.IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
     } catch { }
+}
+
+function Show-InvalidToast {
+    # System toast when a favourites scan finds newly dead items. Best effort:
+    # any WinRT failure just returns $false and the scan result is unaffected.
+    # Chinese text is built from code points because this file must stay ASCII.
+param([int]$Count)
+    try {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
+        $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $aumid = 'Bimpression'
+        $reg = 'HKCU:\Software\Classes\AppUserModelId\' + $aumid
+        if (-not (Test-Path $reg)) {
+            New-Item -Path $reg -Force | Out-Null
+            New-ItemProperty -Path $reg -Name 'DisplayName' -Value 'Bimpression' -PropertyType String -Force | Out-Null
+        }
+        $title = 'B impression - ' + [string][char]0x65B0 + [string][char]0x53D1 + [string][char]0x73B0 + [string][char]0x5931 + [string][char]0x6548
+        $body = [string]$Count + ' ' + [string][char]0x6761 + [string][char]0x6536 + [string][char]0x85CF + [string][char]0x65B0 + [string][char]0x5931 + [string][char]0x6548
+        $safeTitle = [System.Security.SecurityElement]::Escape($title)
+        $safeBody = [System.Security.SecurityElement]::Escape($body)
+        $xml = '<toast><visual><binding template="ToastGeneric"><text>' + $safeTitle + '</text><text>' + $safeBody + '</text></binding></visual></toast>'
+        $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $doc.LoadXml($xml)
+        $toast = New-Object Windows.UI.Notifications.ToastNotification $doc
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show($toast)
+        return $true
+    } catch {
+        Write-Log ('invalid toast unavailable: ' + $_.Exception.Message) 'WARN'
+        return $false
+    }
 }
 
 function Get-RecordKey {
@@ -814,11 +845,25 @@ param([string]$Name)
     return $s
 }
 
+function Read-LinesShared {
+    # Open for read while allowing a concurrent writer: a collection run may be
+    # replacing the master table at the very moment a reader starts.
+    param([string]$Path)
+    $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+    try {
+        while ($null -ne ($line = $sr.ReadLine())) { $line }
+    } finally {
+        $sr.Dispose()
+        $fs.Dispose()
+    }
+}
+
 function Read-FavMaster {
     $map = [ordered]@{}
     $path = Join-Path $DirFav $Ui.masterFile
     if (-not (Test-Path $path)) { return $map }
-    foreach ($line in [System.IO.File]::ReadLines($path)) {
+    foreach ($line in (Read-LinesShared $path)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         try {
             $o = $line | ConvertFrom-Json
@@ -826,6 +871,30 @@ function Read-FavMaster {
         } catch { }
     }
     return $map
+}
+
+function Write-AllTextRetry {
+    # ---------------------------------------------------------------------------
+    # Readers (doctor / query / the tray) may hold the master table open with a
+    # sharing mode that blocks the writer. A transient violation must not kill
+    # the whole collection run: retry with backoff. Readers are short-lived, the
+    # write is the only long operation.
+    param([string]$Path, [string]$Text, [System.Text.Encoding]$Enc, [int]$Attempts = 6)
+    $delay = 200
+    for ($i = 1; $i -le $Attempts; $i++) {
+        try {
+            [System.IO.File]::WriteAllText($Path, $Text, $Enc)
+            return
+        } catch [System.IO.IOException] {
+            if ($i -ge $Attempts) {
+                Write-Log ("give up writing after {0} attempt(s): {1}" -f $i, $Path) 'ERROR'
+                throw
+            }
+            Write-Log ("file busy, retry {0}/{1} in {2} ms" -f $i, $Attempts, $delay) 'WARN'
+            Start-Sleep -Milliseconds $delay
+            $delay = [Math]::Min($delay * 2, 2000)
+        }
+    }
 }
 
 function Write-FavMaster {
@@ -838,7 +907,7 @@ param($Map)
     foreach ($o in $items) {
         [void]$sb.Append(($o | ConvertTo-Json -Depth 5 -Compress) + "`n")
     }
-    [System.IO.File]::WriteAllText($path, $sb.ToString(), $utf8)
+    Write-AllTextRetry -Path $path -Text $sb.ToString() -Enc $utf8
     return $items.Count
 }
 
@@ -1010,6 +1079,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
     $now = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     $grandNew = 0
     $grandInv = 0
+    $grandNewInvalid = 0
 
     foreach ($folder in $Folders) {
         $ckKey = [string]$folder.id
@@ -1052,6 +1122,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
 
         $newCount = 0
         $invCount = 0
+        $newInvalid = 0
         $coverDir = Join-Path $DirCover ([string]$folder.id)
         if ($WithCover -and -not (Test-Path $coverDir)) { New-Item -ItemType Directory -Force -Path $coverDir | Out-Null }
 
@@ -1069,6 +1140,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
                     attr = $it.attr; invalid = [bool]$it.invalid
                     first_seen = $now; last_seen = $now
                     invalid_since = $(if ($it.invalid) { $now } else { '' })
+                    invalid_known = $false
                     intro = $it.intro; link = $it.link; cover = $it.cover
                     play = [int64]$it.play; danmaku = [int64]$it.danmaku; fav_count = [int64]$it.fav_count
                     stats_at = $now
@@ -1076,7 +1148,10 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
                 $master[$k] = $rec
                 $newCount++
             } else {
-                $rec.last_seen = $now
+                # last_seen means "last seen healthy": a dead video answers every
+                # scan, so advancing it would erase the only honest lower bound
+                # on when the video disappeared. Bilibili reports no removal time.
+                if (-not [bool]$it.invalid) { $rec.last_seen = $now }
                 # Same video may sit in several folders; keep the union so a
                 # per-folder query does not depend on scan order.
                 $ftNew = [string]$folder.title
@@ -1090,9 +1165,12 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
                 if ($flNew -notcontains $ftNew) { $flNew += $ftNew; $rec.folders = @($flNew) }
                 $rec.folder_id = [long]$folder.id
                 $rec.folder = [string]$folder.title
-                if ($it.title) { $rec.title = $it.title }
+                # Keep the last real title/cover: a dead video answers with a
+                # generic "deleted" title and a placeholder image, so overwriting
+                # them would erase the only data that still identifies what it was.
+                if ($it.title -and -not $it.invalid) { $rec.title = $it.title }
                 if ($it.upper) { $rec.upper = $it.upper }
-                if ($it.cover) { $rec.cover = $it.cover }
+                if ($it.cover -and -not $it.invalid) { $rec.cover = $it.cover }
                 $rec.attr = $it.attr
                 # Counters come for free in the same response; keep the record
                 # current and let the heat snapshot below own the time series.
@@ -1106,9 +1184,22 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
                 if ([bool]$it.invalid -and -not $rec.invalid) {
                     $rec.invalid = $true
                     $rec.invalid_since = $now
+                    $newInvalid++
+                    # The removal happened between the last healthy sighting and
+                    # this scan. Trust that window only when the gap is shorter
+                    # than a normal collection interval; otherwise the real time
+                    # is unknown (a long pause, or a bulk first-time detection).
+                    $known = $false
+                    $ls = [string]$rec.last_seen
+                    if ($ls) {
+                        try { $known = (((Get-Date) - [datetime]$ls).TotalHours -le 48) } catch { }
+                    }
+                    if ($rec.PSObject.Properties['invalid_known']) { $rec.invalid_known = $known }
+                    else { $rec | Add-Member -NotePropertyName invalid_known -NotePropertyValue $known -Force }
                 } elseif (-not [bool]$it.invalid -and $rec.invalid) {
                     $rec.invalid = $false
                     $rec.invalid_since = ''
+                    if ($rec.PSObject.Properties['invalid_known']) { $rec.invalid_known = $false }
                 }
             }
             if ($rec.invalid) { $invCount++ }
@@ -1163,6 +1254,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
         Write-Log ("  saved: new={0} invalid={1} md-rows={2} master={3}" -f $newCount, $invCount, $written, $totalNow)
         $grandNew += $newCount
         $grandInv += $invCount
+        $grandNewInvalid += $newInvalid
     }
 
     if ($WithCover) {
@@ -1212,7 +1304,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
         Write-Log ("heat: total={0} added={1} updated={2} skipped={3}" -f $hr.Total, $hr.Added, $hr.Updated, $hr.Skipped)
     }
 
-    return [pscustomobject]@{ Total = $total; New = $grandNew }
+    return [pscustomobject]@{ Total = $total; New = $grandNew; NewInvalid = $grandNewInvalid }
 }
 
 # ---------------------------------------------------------------- enrich
@@ -1658,6 +1750,11 @@ try {
     if ($FavFolders) {
         $ff = Get-FavFolders -Port $Port
         if ($null -eq $ff) { Write-Log "favfolders: failed" "ERROR"; Stop-Browser -Port $Port -Proc $browser; exit 4 }
+        try {
+            $orderNames = @($ff | ForEach-Object { [string]$_.title })
+            [System.IO.File]::WriteAllText((Join-Path $DirFav 'folder-order.json'), ($orderNames | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+            Write-Log ('folder order saved: ' + $orderNames.Count + ' folder(s)')
+        } catch { Write-Log ('folder order write failed: ' + $_.Exception.Message) 'WARN' }
         $raw = ($ff | ConvertTo-Json -Depth 4 -Compress)
         Stop-Browser -Port $Port -Proc $browser
         exit 0
@@ -1667,6 +1764,12 @@ try {
         $foldersRaw = Get-FavFolders -Port $Port
         if ($null -eq $foldersRaw) { throw "folder list failed" }
         $folders = @($foldersRaw)
+        # Persist the raw API order (the user's own folder order) for the
+        # settings page, independent of this run's filters.
+        try {
+            $orderNames = @($foldersRaw | ForEach-Object { [string]$_.title })
+            [System.IO.File]::WriteAllText((Join-Path $DirFav 'folder-order.json'), ($orderNames | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+        } catch { }
         $fj = [pscustomobject]@{ ok = $true }
         if ($FavOnly -and $FavOnly.Count -gt 0) {
             $folders = @($folders | Where-Object {
@@ -1675,32 +1778,35 @@ try {
                 $hit
             })
         }
-        # Weight every folder: 0 = skip by default, 3 = refresh first. The rules
-        # live in config.json (FolderWeight), so no personal folder name is baked
-        # into this script or into the example config.
+        # Per-folder plan: the settings page owns the order and the level
+        # (full / daily / skip). FolderWeight stays as the fallback for folders
+        # the plan does not mention, so older configs keep working.
         foreach ($f in $folders) {
             $wf = Get-FolderWeight -Cfg $Cfg -Name ([string]$f.title)
             $f | Add-Member -NotePropertyName weight -NotePropertyValue $wf -Force
+            $lv = Get-FavPlanLevel -Cfg $Cfg -Name ([string]$f.title)
+            $f | Add-Member -NotePropertyName level -NotePropertyValue $lv -Force
         }
-        if (-not $IncludeLow -and -not $Force) {
+        if (-not $Force) {
             $before = $folders.Count
-            $folders = @($folders | Where-Object { [int]$_.weight -gt 0 })
+            if ($FavIncremental) {
+                # incremental run: skip means never, daily and full both collect
+                $folders = @($folders | Where-Object { [string]$_.level -ne 'skip' })
+            } else {
+                # weekly full run: daily folders are incremental-only
+                $folders = @($folders | Where-Object { [string]$_.level -eq 'full' })
+            }
             if ($before -ne $folders.Count) {
-                Write-Log ("weight filter: skipped {0} folder(s) with weight 0" -f ($before - $folders.Count))
+                Write-Log ("plan filter: skipped {0} folder(s)" -f ($before - $folders.Count))
             }
         }
-        # Higher weight first, then the user's stated folder order, so a -Top run
-        # refreshes what matters and the low-value tail can wait.
-        $prio = @()
-        if ($Cfg.FolderPriority) { $prio = @($Cfg.FolderPriority) }
-        $folders = @($folders | Sort-Object -Property @{ Expression = { - [int]$_.weight } }, @{ Expression = {
-                $t = [string]$_.title
-                $r = 999
-                for ($pi = 0; $pi -lt $prio.Count; $pi++) {
-                    if ($t -like ('*' + $prio[$pi] + '*')) { $r = $pi; break }
-                }
-                $r
-            } })
+        # Plan order first (the drag order in the settings page), then weight.
+        # With no plan yet the API order is kept, i.e. the user's own order.
+        $folders = @($folders | Sort-Object -Property @{ Expression = {
+                $r = Get-FavPlanRank -Cfg $Cfg -Name ([string]$_.title)
+                if ($r -ge 0) { return $r }
+                return 999
+            } }, @{ Expression = { - [int]$_.weight } })
         Write-Log ('priority order: ' + (($folders | ForEach-Object { $_.title }) -join ' > '))
         if ($Top -gt 0 -and $folders.Count -gt $Top) {
             $folders = @($folders | Select-Object -First $Top)
@@ -1719,8 +1825,11 @@ try {
             $en = Invoke-Enrich -Max $em -DelayMs $ed
             Write-Log ("=== enrich done | requested={0} ok={1} fail={2} ===" -f $en.Requested, $en.Ok, $en.Fail)
         }
-        Write-Log ("=== fav done | total={0} new={1} ===" -f $favRes.Total, $favRes.New)
-        Write-RunResult -Mode 'fav' -ExitCode 0 -Extra @{ total = $favRes.Total; added = $favRes.New; folders = $folders.Count }
+        Write-Log ("=== fav done | total={0} new={1} invalid-new={2} ===" -f $favRes.Total, $favRes.New, $favRes.NewInvalid)
+        Write-RunResult -Mode 'fav' -ExitCode 0 -Extra @{ total = $favRes.Total; added = $favRes.New; folders = $folders.Count; newInvalid = $favRes.NewInvalid }
+        $notifyInvalid = $true
+        if ($Cfg.PSObject.Properties['NotifyInvalid'] -and $null -ne $Cfg.NotifyInvalid) { $notifyInvalid = [bool]$Cfg.NotifyInvalid }
+        if ($notifyInvalid -and $favRes.NewInvalid -gt 0) { [void](Show-InvalidToast -Count ([int]$favRes.NewInvalid)) }
         exit 0
     }
 

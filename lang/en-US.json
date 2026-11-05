@@ -4,6 +4,8 @@
     "running": "Collecting...",
     "failed": "Last run failed",
     "unknown": "Not run yet",
+    "menuData": "Data overview",
+    "menuWatch": "Comment watch",
     "menuHistory": "Collect watch history now",
     "menuFav": "Refresh favorites now",
     "menuFollow": "Refresh follows now",
@@ -25,7 +27,10 @@
     "RedactedTitle": "(title hidden)",
     "UnknownUp": "(unknown uploader)",
     "NoHighlight": "(no items to summarize in this section)",
-    "Footer": "Data comes from the local archive; no network, no DMs."
+    "Footer": "Data comes from the local archive; no network, no DMs.",
+    "PostTopup": "Most time went to @{0} ({1} h).",
+    "PostTags": "Top sections: {0}.",
+    "PostHighlight": "Longest watch: {0} ({1} min)."
   },
   "Drafts": {
     "shareLabel": "[Share] "

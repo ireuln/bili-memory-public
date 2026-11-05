@@ -94,6 +94,20 @@ if (-not $Cfg -or -not $Cfg.DataRoot) {
 $DataRoot = [string]$Cfg.DataRoot
 
 # Directory names and file names live in config.json: this script stays ASCII.
+function Read-LinesShared {
+    # A collection run may replace the master table while a query reads it;
+    # share the handle so a read never blocks the writer.
+    param([string]$Path)
+    $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+    try {
+        while ($null -ne ($line = $sr.ReadLine())) { $line }
+    } finally {
+        $sr.Dispose()
+        $fs.Dispose()
+    }
+}
+
 function Get-DirName {
     param($C, [string]$Key, [string]$Fallback)
     if ($C -and $C.Dirs) {
@@ -280,7 +294,7 @@ function Build-SearchIndex {
 
         $master = Join-Path $DirFav $MasterFile
         if (Test-Path $master) {
-            foreach ($line in [System.IO.File]::ReadLines($master)) {
+            foreach ($line in (Read-LinesShared $master)) {
                 if ([string]::IsNullOrWhiteSpace($line)) { continue }
                 $r = $null
                 try { $r = $line | ConvertFrom-Json } catch { continue }

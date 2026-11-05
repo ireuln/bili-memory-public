@@ -3,6 +3,7 @@ config.json
 backup-secret.json
 status.json
 run.lock
+settings-server.json
 
 # 浏览器登录态：等价于账号凭据
 **/登录态/
@@ -40,7 +41,14 @@ desktop.ini
 
 # local config backups (contain real paths and a password hint)
 config.json.bak*
+*.bak-*
 
 out/
 status-*.json
+
+# screenshots contain real watch data (titles, covers, folder names)
+tools/shots/
+
+# local DSH skill/workspace config, not part of the product
+.dsh/
 

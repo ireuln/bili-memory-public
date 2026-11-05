@@ -58,6 +58,8 @@ $files = @(
     'CHANGELOG.md',
     'llms.txt',
     'config.example.json',
+    'settings.schema.json',
+    'settings.html',
     'version.json'
 )
 foreach ($f in $files) {
@@ -83,6 +85,7 @@ $scripts = @(
     'restore.ps1',
     'run-task.ps1',
     'selftest.ps1',
+    'settings-server.ps1',
     'setup.ps1',
     'share.ps1',
     'tray.ps1',
