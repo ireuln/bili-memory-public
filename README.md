@@ -46,25 +46,24 @@ B印象 不是单独一个托盘程序，而是 **托盘应用 + 浏览器扩展
 
 分发版打包：`build\build-release.ps1`（zip，含扩展与白名单文档）→ `build\build-installer.ps1`（安装器）。发布前门禁：`tools\check-secrets.ps1 -Staged`、编码检查、Windows PowerShell 5.1 下 Pester 全套。
 
-## 源码目录
+## 仓库地图
 
-根目录只保留文档、版本/示例配置、启动器与隐藏配置；脚本已按职责分组，旧的一层平铺布局不再使用：
+根目录只放文档、版本/示例配置、两个 Windows 启动器（`B印象.exe` 负责托盘、设置窗口与首次向导，`B印象-卸载.exe` 负责卸载）和隐藏配置；其余按职责分目录，每个目录都有自己的短 `README.md` 说明边界与常用命令。
 
-```text
-scripts\                 入口脚本
-  collect.ps1 / run-task.ps1 / tray.ps1 / settings-server.ps1
-  setup.ps1 / uninstall.ps1 / query.ps1 / open-bimpression.ps1
-  ai\                    ai-index / actions / ai-setup / preset / signals / revisit / eval
-  ops\                   backup-* / restore / register-task / doctor / selftest / verify-files / check-update / export / report
-  ui\                    share / gui-smoke / gui-uia / settings.html / settings.schema.json
-  ext\                   fetch* / archive-articles / watch-ups / watch-comments / content-write / drafts
-build\                   build-release.ps1 / build-installer.ps1 / build-exe.ps1 / make-icon.ps1 / inno\
-lib\                     共享 PowerShell 库（含 paths.ps1：脚本名 → 分组路径映射）
-src\                     C# 启动器与 AppPaths.cs（安装根定位）
-assets\ docs\ tests\ tools\ lang\ mcp\ share\ bin\
-```
+| 目录 | 一句话用途 |
+|---|---|
+| [`scripts/`](scripts/README.md) | 所有可运行的 PowerShell 入口：顶层 `collect` / `run-task` / `tray` / `settings-server` / `setup` / `uninstall` / `query` / `open-bimpression`，`ai/` AI 读取与动作，`ops/` 备份恢复与自检，`ui/` 设置页与分享，`ext/` 扩展采集与归档。 |
+| [`lib/`](lib/README.md) | 被入口脚本复用的 PowerShell 库：路径映射、日志、原子写、运行锁、调度内核、悬浮卡、延时回看、界面语言包等，不单独运行。 |
+| [`assets/`](assets/README.md) | 随包分发的静态资源：图标与封面、提示音，另有 `lang/` 界面语言包（简体中文、English）与 `share/` 分享卡片、文案模板和备份包说明模板。 |
+| [`build/`](build/README.md) | 构建与安装器：`src/` 是 C# 启动器、设置窗口、首次向导与卸载器源码，另有 `build-exe.ps1`、`build-release.ps1`、`build-installer.ps1`、`inno/` 与静态分析配置。 |
+| [`docs/`](docs/README.md) | 产品与开发文档：功能/能力说明、数据契约、自动化接口、MCP、AI 引导、备份、限制与设计记录，入口见 [`docs/README.md`](docs/README.md)。 |
+| [`tests/`](tests/README.md) | Windows PowerShell 5.1 + Pester 3.4 的行为测试与夹具；`tests\run.ps1` 一条命令跑全套 231 条。 |
+| [`tools/`](tools/README.md) | 维护与诊断脚本：`regress.ps1` 回归、编码与敏感信息扫描、脱敏诊断包、首次运行端到端、截图与实验脚本。 |
+| [`mcp/`](mcp/README.md) | 给其他 AI 客户端的只读 MCP stdio 服务（`server.ps1`：`bili_query` / `bili_report` / `bili_content_stats`）与冒烟脚本；不随发布包。 |
+| [`.github/`](.github/) | Issue 模板（bug 报告、API 变更）。 |
+| [`.githooks/`](.githooks/) | 本地 pre-commit 钩子：提交前跑 `check-secrets.ps1 -Staged` 与 `check-encoding.ps1`。 |
 
-脚本内部通过 `lib\paths.ps1` 的 `Get-BiliScriptPath` 解析其他脚本位置；启动器通过 `src\AppPaths.cs` 解析安装根，所以从根目录或 `bin\` 启动都能找到同一份 `config.json` 与脚本。手工调用时请使用上表中的分组路径，例如 `powershell.exe -File .\scripts\ai\preset.ps1 -Preset weekly-topics -Json`。
+脚本之间通过 `lib\paths.ps1` 的 `Get-BiliScriptPath`（脚本名 → 分组路径，保留旧平铺夹具回退）互调；C# 启动器通过 `build\src\AppPaths.cs` 定位安装根，所以根目录的 `B印象.exe` 与 `config.json`、`scripts\`、`assets\` 始终在同一层。手工调用请使用分组路径，例如 `powershell.exe -File .\scripts\ai\preset.ps1 -Preset weekly-topics -Json`。`dist/`、`dist-update/`、`.tmp/`、`cache/`、`out/` 是构建或运行产物，已在 `.gitignore` 中排除，不入库。
 
 ## 快速开始
 
