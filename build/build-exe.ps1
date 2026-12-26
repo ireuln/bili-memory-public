@@ -5,7 +5,7 @@
     bin\B印象.exe          runs start.cmd
     bin\B印象-卸载.exe     runs uninstall.ps1
 
-  They are tiny C# wrappers (source in src\), not a reimplementation of the
+  They are tiny C# wrappers (source in build\src\), not a reimplementation of the
   tool. Unsigned; SmartScreen/antivirus may warn on first run.
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build\build-exe.ps1
@@ -57,16 +57,16 @@ $uninstallName = 'B' + $prefix + '-' + [char]0x5378 + [char]0x8F7D + '.exe'  # �
 $tmpLauncher = Join-Path $OutDir '_launcher.exe'
 $tmpUninstall = Join-Path $OutDir '_uninstall.exe'
 
-& $csc /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:"$tmpLauncher" (Join-Path $Root 'src\AppPaths.cs') (Join-Path $Root 'src\Launcher.cs') (Join-Path $Root 'src\SettingsForm.cs') (Join-Path $Root 'src\Theme.cs') (Join-Path $Root 'src\UiNotice.cs') (Join-Path $Root 'src\NoticeDialog.cs')
+& $csc /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:"$tmpLauncher" (Join-Path $Root 'build\src\AppPaths.cs') (Join-Path $Root 'build\src\Launcher.cs') (Join-Path $Root 'build\src\SettingsForm.cs') (Join-Path $Root 'build\src\Theme.cs') (Join-Path $Root 'build\src\UiNotice.cs') (Join-Path $Root 'build\src\NoticeDialog.cs')
 if ($LASTEXITCODE -ne 0) { throw ('launcher compile failed: ' + $LASTEXITCODE) }
-& $csc /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /out:"$tmpUninstall" (Join-Path $Root 'src\AppPaths.cs') (Join-Path $Root 'src\Uninstaller.cs') (Join-Path $Root 'src\Theme.cs') (Join-Path $Root 'src\UiNotice.cs') (Join-Path $Root 'src\NoticeDialog.cs')
+& $csc /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /out:"$tmpUninstall" (Join-Path $Root 'build\src\AppPaths.cs') (Join-Path $Root 'build\src\Uninstaller.cs') (Join-Path $Root 'build\src\Theme.cs') (Join-Path $Root 'build\src\UiNotice.cs') (Join-Path $Root 'build\src\NoticeDialog.cs')
 if ($LASTEXITCODE -ne 0) { throw ('uninstaller compile failed: ' + $LASTEXITCODE) }
 
 Move-Item -LiteralPath $tmpLauncher -Destination (Join-Path $OutDir $launcherName) -Force
 Move-Item -LiteralPath $tmpUninstall -Destination (Join-Path $OutDir $uninstallName) -Force
 
 # The install-root copies are the ones users double-click; bin\ keeps the build
-# output. Both resolve the same install root through src\AppPaths.cs.
+# output. Both resolve the same install root through build\src\AppPaths.cs.
 if ([System.IO.Path]::GetFullPath($OutDir).TrimEnd('\') -ne [System.IO.Path]::GetFullPath($Root).TrimEnd('\')) {
     Copy-Item -LiteralPath (Join-Path $OutDir $launcherName) -Destination (Join-Path $Root $launcherName) -Force
     Copy-Item -LiteralPath (Join-Path $OutDir $uninstallName) -Destination (Join-Path $Root $uninstallName) -Force

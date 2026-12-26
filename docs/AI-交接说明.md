@@ -53,7 +53,7 @@
 | 改报告内容 | `scripts\ops\report.ps1` + `config.json` 的 `Report.Labels` | 文案全部走配置 |
 | 改托盘菜单 | `scripts\tray.ps1` + `config.json` 的 `Tray` | 图标颜色由 `status.json` 决定 |
 | 改调度时间 | `config.json` 的 `Schedule`（HH:mm）；托盘 `Invoke-AutoTick` 读它 | 全部经由 `scripts\run-task.ps1`，别绕过锁；改完重启托盘生效 |
-| 改首次流程 / 安装器 | `src\Launcher.cs`（向导）+ `inno\B印象.iss` + `build\build-installer.ps1` | 安装器跑 `build\build-installer.ps1`；验证跑 `tools\first-run-e2e.ps1`（会临时改 `B-Tray`，必须传 `-TaskBackup` 指向备份的任务 XML） |
+| 改首次流程 / 安装器 | `build\src\Launcher.cs`（向导）+ `build\inno\B印象.iss` + `build\build-installer.ps1` | 安装器跑 `build\build-installer.ps1`；验证跑 `tools\first-run-e2e.ps1`（会临时改 `B-Tray`，必须传 `-TaskBackup` 指向备份的任务 XML） |
 | 加新字段 | 采集处加字段 + `docs/数据契约.md` 补一行 + 若破坏兼容则升 `schema` | 只增不改语义 |
 
 ### 三个必须知道的实现细节

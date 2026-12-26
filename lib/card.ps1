@@ -303,7 +303,7 @@ function Get-ShortTime {
 }
 
 function Get-PopupPalette {
-    # Same tokens as src\Theme.cs: the card follows the Windows light/dark
+    # Same tokens as build\src\Theme.cs: the card follows the Windows light/dark
     # setting instead of being permanently dark.
     $dark = $true
     try {
