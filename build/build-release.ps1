@@ -133,6 +133,14 @@ foreach ($dir in @('lib', 'tools', 'assets')) {
     $src = Join-Path $Root $dir
     if (Test-Path $src) { Copy-Item $src (Join-Path $OutDir $dir) -Recurse -Force }
 }
+# tools\shots holds local screenshots of the real archive UI (titles, covers,
+# folder names; .gitignore'd on purpose). The rest of tools\ is copied wholesale,
+# so drop that folder explicitly before anything is summed or zipped.
+$shotsDir = Join-Path $OutDir 'tools\shots'
+if (Test-Path -LiteralPath $shotsDir) {
+    Remove-Item -LiteralPath $shotsDir -Recurse -Force
+    Write-Host 'excluded: tools\shots (local screenshots never ship)'
+}
 
 # Docs are also a whitelist (docs/release-include.txt). The demo folder is
 # synthetic screenshots referenced by README.md, so it always travels with it.
