@@ -24,7 +24,7 @@ if (Test-Path -LiteralPath $__biliPathsFile) { . $__biliPathsFile } else {
 }
 $repo = $Root
 Get-ChildItem $repo -File | Where-Object { $_.Extension -in '.cmd', '.exe' } | Copy-Item -Destination $t -Force
-foreach ($d in 'scripts', 'share', 'assets', 'lib', 'lang', 'tools') { $sd = Join-Path $repo $d; if (Test-Path $sd) { Copy-Item $sd (Join-Path $t $d) -Recurse -Force } }
+foreach ($d in 'scripts', 'assets', 'lib', 'tools') { $sd = Join-Path $repo $d; if (Test-Path $sd) { Copy-Item $sd (Join-Path $t $d) -Recurse -Force } }
 $cfg = Get-Content (Join-Path $repo 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $data = Join-Path $t 'data'
 $cfg.DataRoot = $data

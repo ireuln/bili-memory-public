@@ -129,7 +129,7 @@ foreach ($f in @('settings.html', 'settings.schema.json')) {
     }
 }
 
-foreach ($dir in @('lang', 'lib', 'tools', 'assets')) {
+foreach ($dir in @('lib', 'tools', 'assets')) {
     $src = Join-Path $Root $dir
     if (Test-Path $src) { Copy-Item $src (Join-Path $OutDir $dir) -Recurse -Force }
 }

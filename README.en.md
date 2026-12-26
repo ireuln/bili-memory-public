@@ -61,7 +61,7 @@ Set `"UiLanguage": "en-US"` in `config.json`, or use *Advanced → UI language*.
 - Data paths, folder names, video titles, and uploader names stay as-is — they
   are your data, not interface copy.
 - The translation lives in an inline dictionary in `settings.html` plus
-  `lang/en-US.json`; any missing string falls back to Chinese, so the page never
+  `assets/lang/en-US.json`; any missing string falls back to Chinese, so the page never
   shows a blank or throws.
 
 ## Risks (read once)
