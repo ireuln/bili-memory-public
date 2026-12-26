@@ -3,10 +3,16 @@
   Apply the per-feature automation choices from config.json -> Automation.
 
   Every feature can be "scheduled" or "manual":
-    - scheduled : a Windows scheduled task is registered
-    - manual    : no task is registered; run it by hand when you want
+    - scheduled : the tray's own scheduler runs it (tray.ps1, Invoke-AutoTick)
+    - manual    : no automatic run; start it by hand when you want
   "Startup" controls the tray icon: "tray" adds it to the user's Start menu
   startup folder, "none" removes it.
+
+  Since 2026-12-01 the tray owns the schedule: it fires each job at the
+  config.json -> Schedule time while it is running, and a missed job is run on
+  the next tray launch. The OS scheduled tasks are therefore disabled (not
+  deleted) by default so they cannot fire behind a closed tray. Pass
+  -LegacyScheduledTasks to keep the old Windows Task Scheduler behaviour.
 
   Choices live in config.json, so they survive re-runs:
 
@@ -25,14 +31,13 @@
     ... -File .\register-task.ps1 -Backup manual -Save # flip one feature
     ... -File .\register-task.ps1 -Startup tray -Save
     ... -File .\register-task.ps1 -Unregister          # remove tasks + startup
-
-  Command-line flags override config for this run; add -Save to persist them
-  back into config.json.
+    ... -File .\register-task.ps1 -LegacyScheduledTasks  # old OS-task mode
 #>
 [CmdletBinding()]
 param(
     [switch]$Unregister,
     [switch]$Tray,
+    [switch]$LegacyScheduledTasks,
     [ValidateSet('tray', 'none')]
     [string]$Startup = '',
     [ValidateSet('scheduled', 'manual')]
@@ -90,7 +95,7 @@ $TrayLnk = Join-Path $StartupDir $TrayName
 $Tasks = @(
     @{ Key = 'History';    Name = 'DSH-BiliHistory'; Mode = 'history'; Cadence = 'daily';  Time = '04:00'; Timeout = 60; Desc = 'Collect Bilibili watch history (daily).' },
     @{ Key = 'Dynamic';    Name = 'DSH-BiliDynamic'; Mode = 'dynamic'; Cadence = 'daily';  Time = '04:10'; Timeout = 30; Desc = 'Collect special-follow dynamics from the t.bilibili.com feed (daily).' },
-    @{ Key = 'Favorites';  Name = 'DSH-BiliFavs';    Mode = 'fav';     Cadence = 'weekly'; Time = '05:00'; Timeout = 90; Desc = 'Refresh Bilibili favorites + invalid timeline (weekly, Sunday).' },
+    @{ Key = 'Favorites';  Name = 'DSH-BiliFavs';    Mode = 'fav';     Cadence = 'daily';  Time = '04:50'; Timeout = 90; Desc = 'Daily rolling favourites refresh: newest page every day + old pages on a cursor (daily).' },
     @{ Key = 'FavQuick';   Name = 'DSH-BiliFavQuick'; Mode = 'favq';   Cadence = 'daily';  Time = '04:20'; Timeout = 20; Desc = 'New favorites only: stop paging at the first known page (daily).' },
     @{ Key = 'Follows';    Name = 'DSH-BiliFollows'; Mode = 'follow';  Cadence = 'weekly'; Time = '05:40'; Timeout = 30; Desc = 'Refresh follow groups / special follows / recent top uploaders (weekly, Sunday).' },
     @{ Key = 'Backup';     Name = 'DSH-BiliBackup';  Mode = 'backup';  Cadence = 'weekly'; Time = '06:00'; Timeout = 30; Desc = 'Build archive snapshot (weekly, Sunday).' },
@@ -230,6 +235,21 @@ foreach ($t in $Tasks) {
     Write-Host ('{0,-9}  {1,-9}  {2}' -f $t.Key, $state, $t.Name)
     if ($state -eq 'manual') {
         Remove-TaskSafe $t.Name
+        continue
+    }
+    if (-not $LegacyScheduledTasks) {
+        # tray.ps1 owns the schedule now. Keep the OS task disabled instead of
+        # deleting it: re-enabling it is the documented rollback.
+        if (Get-ScheduledTask -TaskName $t.Name -ErrorAction SilentlyContinue) {
+            if ($DryRun) {
+                Write-Host ('  would disable (tray-owned): ' + $t.Name)
+            } else {
+                Disable-ScheduledTask -TaskName $t.Name -ErrorAction SilentlyContinue | Out-Null
+                Write-Host ('  tray-owned, disabled: ' + $t.Name)
+            }
+        } else {
+            Write-Host ('  tray-owned, no OS task: ' + $t.Name)
+        }
         continue
     }
 

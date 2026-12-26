@@ -22,7 +22,9 @@ param(
     [int]$Retries = 2,
     [int]$RetryDelaySec = 120,
     [int]$NetWaitSec = 300,
-    [switch]$Yes
+    [switch]$Yes,
+    [string]$KernelRunId = '',
+    [string]$KernelResultDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +40,7 @@ try {
 } catch { }
 # -----------------------------------------------------------------------------
 $Root = Split-Path -Parent $PSCommandPath
+. (Join-Path $Root 'lib\atomic-file.ps1')
 $Cfg = [System.IO.File]::ReadAllText((Join-Path $Root 'config.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 $DataRoot = [string]$Cfg.DataRoot
 $LogDir = Join-Path $DataRoot $Cfg.Dirs.Log
@@ -71,8 +74,51 @@ function Write-Status {
     param([hashtable]$Data)
     try {
         $Data['updated'] = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
-        ($Data | ConvertTo-Json -Depth 4) | Set-Content -Path $StatusFile -Encoding UTF8
+        [void](Write-BiliJsonAtomic -Path $StatusFile -Value $Data -Depth 4)
     } catch { }
+}
+
+# Optional completion handshake for the scheduler kernel. Manual invocations
+# omit both arguments and behave exactly as before. The id is restricted to a
+# simple token and the result directory must be absolute; the file name is
+# derived solely from the validated id.
+$script:KernelResultFile = ''
+$script:KernelResultWriteFailed = $false
+$script:KernelResultWriteError = ''
+if ($KernelRunId -and ($KernelRunId -match '^[A-Za-z0-9][A-Za-z0-9-]{0,79}$') -and
+    $KernelResultDir -and [System.IO.Path]::IsPathRooted($KernelResultDir)) {
+    $script:KernelResultFile = Join-Path $KernelResultDir ($KernelRunId + '.json')
+}
+function Write-KernelResult {
+    param(
+        [string]$State,
+        [int]$ExitCode,
+        [int]$AttemptCount,
+        [string]$RunStartedAt = '',
+        [string]$Message = ''
+    )
+    if (-not $script:KernelResultFile) { return }
+    try {
+        if (-not $RunStartedAt) { $RunStartedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') }
+        $result = [ordered]@{
+            runId     = $KernelRunId
+            mode      = $Mode
+            state     = $State
+            exit      = $ExitCode
+            attempt   = $AttemptCount
+            startedAt = $RunStartedAt
+            endedAt   = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+            log       = $runLog
+            message   = $Message
+        }
+        [void](Write-BiliJsonAtomic -Path $script:KernelResultFile -Value $result -Depth 4)
+        return $true
+    } catch {
+        $script:KernelResultWriteFailed = $true
+        $script:KernelResultWriteError = $_.Exception.Message
+        try { Add-RunLog ('kernel result write failed: ' + $_.Exception.Message) } catch { }
+        return $false
+    }
 }
 
 # Wrapper progress lines used to vanish: a scheduled task discards our stdout,
@@ -133,7 +179,7 @@ function Get-TargetScript {
     switch ($Mode) {
         'history' { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-MaxPages 20' } }
         'dynamic' { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Dynamic' } }
-        'fav'     { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Fav' } }
+        'fav'     { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Fav -FavCheck -FavFreshPages 1 -FavRollPages 4' } }
         'favq'    { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Fav -FavIncremental' } }
         'follow'  { return @{ File = (Join-Path $Root 'collect.ps1'); Args = '-Follow' } }
         'backup'  { return @{ File = (Join-Path $Root 'backup-package.ps1'); Args = '' } }
@@ -143,12 +189,20 @@ function Get-TargetScript {
 }
 
 # ---- single instance lock -------------------------------------------------
-$lock = $null
-try {
-    $lock = [System.IO.File]::Open($LockFile, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
-} catch {
+# A crashed wrapper can leave an unheld lock file behind. lib\runlock.ps1
+# probes the sharing mode first and only removes a lock nobody holds; a live
+# run still wins with exit 9.
+. (Join-Path $Root 'lib\runlock.ps1')
+$lockInfo = Enter-RunTaskLock -Path $LockFile -Mode $Mode
+if (-not $lockInfo) {
     Write-Host "another run holds the lock ($LockFile); exiting."
+    [void](Write-KernelResult -State 'deferred' -ExitCode 9 -AttemptCount 0 -Message 'another run holds the lock')
+    if ($script:KernelResultWriteFailed) { Write-Host ('FATAL: cannot persist kernel result for run ' + $KernelRunId); exit 1 }
     exit 9
+}
+$lock = $lockInfo.Stream
+if ($lockInfo.Recovered) {
+    Write-Host "recovered stale lock ($LockFile); previous owner: $($script:LastRecoveredLockText)"
 }
 
 try {
@@ -169,6 +223,8 @@ try {
         # likely still going, and overwriting its "running" with "fail" makes the
         # tray report a failure for a job that is fine.
         Write-Host 'collector browser already in use; exiting without touching it.'
+        [void](Write-KernelResult -State 'deferred' -ExitCode 8 -AttemptCount 0 -Message 'collector browser already in use')
+        if ($script:KernelResultWriteFailed) { Write-Host ('FATAL: cannot persist kernel result for run ' + $KernelRunId); exit 1 }
         exit 8
     }
 
@@ -258,6 +314,23 @@ try {
         # we now persist the captured output ourselves, so it is UTF-8
         $tail = (Get-Content $runLog -Encoding UTF8 -Tail 3) -join ' | '
     }
+    [void](Write-KernelResult -State $(if ($exitCode -eq 0) { 'ok' } else { 'fail' }) -ExitCode $exitCode -AttemptCount $attempt -RunStartedAt $startedAt -Message $tail)
+    if ($script:KernelResultWriteFailed) {
+        # Do not leave a green status.json when the kernel did not
+        # acknowledge the result; it will retry or eventually fail this run.
+        Write-Status @{
+            mode    = $Mode
+            state   = 'fail'
+            attempt = $attempt
+            exit    = 1
+            started = $startedAt
+            ended   = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+            message = ('kernel result not acknowledged: ' + $script:KernelResultWriteError)
+            log     = $runLog
+        }
+        Write-Host ('FATAL: cannot persist kernel result for run ' + $KernelRunId + '; worker outcome was not acknowledged')
+        exit 1
+    }
     Write-Status @{
         mode    = $Mode
         state   = $(if ($exitCode -eq 0) { 'ok' } else { 'fail' })
@@ -273,6 +346,7 @@ try {
 }
 catch {
     Write-Status @{ mode = $Mode; state = 'fail'; attempt = 0; exit = 1; started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); message = $_.Exception.Message; log = $runLog }
+    [void](Write-KernelResult -State 'fail' -ExitCode 1 -AttemptCount 0 -Message $_.Exception.Message)
     Write-Host ("FATAL: " + $_.Exception.Message)
     exit 1
 }

@@ -1,4 +1,4 @@
-#requires -version 5.1
+﻿#requires -version 5.1
 <#
   Build a portable distribution folder + zip.
 
@@ -18,7 +18,8 @@
 [CmdletBinding()]
 param(
     [string]$Version = '',
-    [switch]$NoZip
+    [switch]$NoZip,
+    [string]$ExtensionSource = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -90,7 +91,14 @@ $scripts = @(
     'share.ps1',
     'tray.ps1',
     'uninstall.ps1',
-    'verify-files.ps1'
+    'verify-files.ps1',
+    'ai-index.ps1',
+    'eval.ps1',
+    'preset.ps1',
+    'signals.ps1',
+    'revisit.ps1',
+    'actions.ps1',
+    'ai-setup.ps1'
 )
 foreach ($s in $scripts) {
     $src = Join-Path $Root $s
@@ -110,9 +118,9 @@ if (Test-Path $docsList) {
     $docsOut = Join-Path $OutDir 'docs'
     New-Item -ItemType Directory -Force -Path $docsOut | Out-Null
     foreach ($line in [System.IO.File]::ReadLines($docsList)) {
-        $name = $line.Trim()
-        if (-not $name -or $name.StartsWith('#')) { continue }
-        $src = Join-Path $docsSrc $name
+        $docName = $line.Trim()
+        if (-not $docName -or $docName.StartsWith('#')) { continue }
+        $src = Join-Path $docsSrc $docName
         if (Test-Path $src) { Copy-Item $src $docsOut -Force }
     }
     $demo = Join-Path $docsSrc 'demo'
@@ -158,6 +166,21 @@ $build = @(
     'Do not copy config.json / backup-secret.json / login state between machines.'
 ) -join "`r`n"
 [System.IO.File]::WriteAllText((Join-Path $OutDir 'BUILD-INFO.txt'), $build, (New-Object System.Text.UTF8Encoding($false)))
+
+# Bundled browser extension (D306): same source tree, shipped with the package.
+$extSrc = $ExtensionSource
+if (-not $extSrc) {
+    $cand = [System.IO.Path]::GetFullPath((Join-Path $Root '..\..\..\..\git-workspace\projects\2026-11-24-bili-extension\release\bili-impression'))
+    if (Test-Path (Join-Path $cand 'manifest.json')) { $extSrc = $cand }
+}
+if ($extSrc -and (Test-Path (Join-Path $extSrc 'manifest.json'))) {
+    $extDst = Join-Path $OutDir '扩展\bili-impression'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $extDst) | Out-Null
+    Copy-Item -LiteralPath $extSrc -Destination $extDst -Recurse -Force
+    Write-Host ('extension: ' + $extDst)
+} else {
+    Write-Host 'extension: source not found (pass -ExtensionSource <dir with manifest.json>)' -ForegroundColor Yellow
+}
 
 # Integrity manifest: the GUI launcher checks every file against this list on
 # startup, so a quarantined/missing script is reported instead of failing silently.

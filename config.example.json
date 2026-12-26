@@ -6,6 +6,8 @@
   "BackupEncrypt": false,
   "UiLanguage": "zh-CN",
   "LogLevel": "normal",
+  "AllowLogin": false,
+  "DistributionMode": true,
   "NetWaitSec": 180,
   "SevenZip": "C:\\Program Files\\7-Zip\\7z.exe",
   "BackupSubdir": "bili-backup",

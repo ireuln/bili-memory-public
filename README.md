@@ -1,34 +1,109 @@
 # B印象
 
+> **把 B站 的观看记录与收藏，变成一份属于你自己的本地档案。**
+
 ![cover](assets/cover.png)
 
-**核心卖点：失效追踪。** 收藏会死——实测一份 约 1.4 万条的收藏库，**约 15% 已经失效**。B印象 每轮采集都核对收藏是否还活着，把"哪些没了、什么时候没的、原来是什么"变成可查的清单；同时把"看过什么、收藏过什么"落成本地可检索的文件。
+B印象（bili-memory）是一个 **Windows 本地优先** 的个人 B站数据归档工具。它每天自动记下你看了什么、收藏了什么、哪些收藏已经失效，并把这一切存成普通文件（JSONL / Markdown / PNG 封面快照），可搜索、可备份、可离线阅读，也能直接交给 AI 助手使用。
 
-B 站不提供个人观看历史的导出，也不告诉你收藏里哪些已经废了。人会忘，收藏会死。B印象 每天把该记的记下来，存成本地可检索的文件。
+> 实测一份约 1.4 万条的收藏库，约 15% 的视频已经失效。B站 不提供个人观看历史的导出，也不会告诉你收藏里哪些已经废了——B印象 把这件事替你做掉。
 
-## 先看风险（只在这里说一次）
+## 它由两部分组成（一体）
 
-| | 风险 | 你需要知道 |
+B印象 不是单独一个托盘程序，而是 **托盘应用 + 浏览器扩展** 一起工作：
+
+| 部分 | 装在哪 | 负责什么 |
 |---|---|---|
-| 🔴 | **账号** | 走的是网页端自用接口，不是开放 API。频率越高越可能限流、临时封禁，甚至让登录态失效；接口随时可能变，失效属预期内 |
-| 🔴 | **隐私** | 观看史能推断政治倾向、情感与健康状况。数据只写本地、无任何上传；`登录态\` 目录**等价于账号**，不要拷贝、上传、分享 |
-| 🟠 | **分享** | 卡片与数据包由**你**决定发不发（工具只生成）。封面、标题、UP 名的著作权不属于你，公开再分发要自己掂量 |
+| **托盘 B印象.exe** | 安装到 `%LOCALAPPDATA%\B印象`，开机自启 | 调度任务、归档与失效追踪、查询 / 报告 / 备份、设置页、AI 入口（`ai-index.ps1` / `actions.ps1`）；同时监听下载目录里的扩展导出文件并自动导入（文件桥） |
+| **浏览器扩展 bili-impression** | 随安装包 / zip 一起提供（`扩展\bili-impression`），在 Chrome / Edge 里手动「加载已解压的扩展程序」一次 | 在 B站 页面内复用当前登录态采集观看历史、收藏、关注、动态、互动；自动增量导出 JSON 到下载目录；自带活动档案页（失效收藏 / 观看历史 / 收藏变动 / 互动等 10 个页签）；可导入托盘收藏失效档案 |
 
-完整清单见 [`docs/风险与合规声明.md`](docs/风险与合规声明.md)。下文各节不再重复这些警告。
+两者通过下载目录里的 `bili-impression-*.json` 对接：**扩展导出 → 托盘文件桥去重导入 → 归档落盘**。安装向导完成页与托盘菜单都提供「安装浏览器扩展」引导（复制扩展目录、打开扩展管理页、路径进剪贴板）。**只装托盘不装扩展，个人数据采集会缺一半；扩展不是可选插件。**
 
-## 你会得到什么
+## 核心特性
 
-| 产出 | 例子（真实数据） |
-|---|---|
-| 收藏总表 `收藏总表.jsonl` | 约 1.4 万条，含失效标记与失效时间 |
-| 失效清单 | 约 2,000 条已失效收藏，含失效时间、UP、原收藏夹；设置页「已删除」按时间倒序查看 |
-| 收藏可读表 `*.md` | 约 20 个收藏夹，每个一份表格 |
-| 封面快照 `封面图\` | 约 1.2 万张 320px 图，**视频没了还能认出是哪条** |
-| 观看记录 `YYYY-MM.jsonl` | 最近约 1200 条（接口上限），每天增量 |
-| 报告 `report-*.md` | 观看时长、分区分布、UP 排行、失效率 |
-| 加密备份 `.7z` | AES-256，两处落地，自动只留 5 份 |
+- **每日自动归档**：观看记录、收藏总表、收藏夹、关注分组、稍后观看、合集、按 UP 动态。
+- **失效追踪**：每轮收藏采集逐条核对有效性，记录失效时间，保留最后可用的标题 / UP / 封面。
+- **本地文件，不锁定**：全部是 JSONL / Markdown / PNG，可用 `query.ps1`、`grep` 或你自己的脚本读取；无数据库、无账号、无遥测。
+- **AI 友好（0.1.2）**：`ai-index.ps1` 给 AI 的 L0 清单，`actions.ps1` 提供找片 / 打开 / 播放 / 记录动作，`preset.ps1` 6 个只读预设，`signals.ps1` 行为信号分级，`revisit.ps1` 延时回看。
+- **默认安全的分发模式**：`AllowLogin=false`、`DistributionMode=true`。不登录也能用匿名只读功能；要采集个人数据时由你本人扫码显式开启。
+- **完整备份**：AES-256 加密的 7z 备份包，双目标、自动保留最近 5 份。
 
-适合**收藏多、担心视频消失**、想让未来的自己或 AI 读到的人。只想导一份看看的，用现成导出网站更快；不愿扫码登录的，这个工具帮不上。
+## 0.1.2 新增能力一览
+
+默认以分发模式运行：`AllowLogin=false`、`DistributionMode=true`，匿名只读可用；需要采集个人数据时，把 `config.json` 的 `AllowLogin` 改为 `true` 并重启托盘即可。
+
+| 能力 | 入口 | 说明 |
+|---|---|---|
+| AI 分层索引 | `ai-index.ps1` | L0 manifest（`bili-ai-index/0.1`）：数据源、大小、新鲜度、6 个预设与 4 个工具的可用性；不读标题/评论 |
+| AI 动作入口 | `actions.ps1` | `find`（本地观看历史优先，可 `-Online` 追加 B站公开搜索候选）/ `open` / `play` / `download`（只写 `meta.json`，不内置下载器）/ `log`；每次调用写 `<DataRoot>\_ai\actions.jsonl`（`origin:"ai"`），`-NoLog` 为只读测试 |
+| AI 播放器探测 | `ai-setup.ps1` | 探测本机 弹弹play / mpv / PotPlayer 并写 `<DataRoot>\_ai\players.json`；`actions.ps1 -Action play -Player dandanplay` 走弹弹play remote API（`127.0.0.1:808`）按库 Id 加载本地文件 |
+| 数据预设 | `preset.ps1` | 6 个只读预设：`fav-folder-audit` / `weekly-topics` / `up-profile` / `collection-audit` / `special-follow-seat` / `delayed-revisit` |
+| 行为信号 | `signals.ps1` | 点赞/投币/收藏/关注等行为信号 L0–L4 分级（`bili-signals/0.1`） |
+| 延时回看 | `revisit.ps1` | `-Mark <BV>` 记基线、`-RunDue` 到期抓匿名评论快照并对比；队列 `<DataRoot>\延时回看\queue.json` |
+| 评测回归 | `eval.ps1` | 纯离线规则式跑分（`bili-eval/0.1`），不调用模型、不联网 |
+| 安装器 / 向导 | `dist-update\B印象-Setup-0.1.2-local.exe`、`B印象.exe` | Inno Setup 安装包（未签名）+ 首次 5 步向导；也可用 zip 便携版手动部署 |
+| 诊断包 | `tools\diag-bundle.ps1` | 收集日志/状态/`_ai` 记录并自动脱敏，不收集 `登录态\`、`config.json`、密钥文件 |
+
+分发版打包：`build-release.ps1`（zip，含扩展与白名单文档）→ `build-installer.ps1`（安装器）。发布前门禁：`tools\check-secrets.ps1 -Staged`、编码检查、Windows PowerShell 5.1 下 Pester 全套。
+
+## 快速开始
+
+### 方式一：安装器（推荐）
+
+1. 下载 `B印象-Setup-x.y.z.exe`，双击安装。安装器会装到 `%LOCALAPPDATA%\B印象`（不需要管理员），检查 Windows 10 1809+ 与 PowerShell 5.1。
+2. 装完自动启动 **5 步向导**：数据目录 → 选项 → 安装（自动注册托盘自启）→ 完成页可扫码登录 / 安装浏览器扩展 / 打开设置页。
+3. 托盘图标出现在任务栏右下角，菜单里可以补做登录与采集。
+
+**浏览器扩展（产品的另一半，必需）** 需要手动加载一次（Chrome 137 起官方版已禁止命令行加载扩展）：向导完成页或托盘菜单的「安装浏览器扩展」会复制好扩展目录、打开扩展管理页、把路径放进剪贴板——打开「开发者模式」，点「加载已解压的扩展程序」选中它即可。
+
+### 方式二：便携版（zip / 绿色版）
+
+解压 `bili-memory-0.1.2-local.zip`，双击 `B印象.exe` 同样进入向导；也可以直接运行命令行。
+
+### 方式三：命令行（开发者）
+
+```powershell
+# 1. 初始化（自动挑盘、生成配置）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
+
+# 2. 扫码登录（只做一次，必须本人；分发版需先把 config.json 的 AllowLogin 改为 true）
+powershell.exe ... -File .\collect.ps1 -Login
+
+# 3. 第一次采集
+powershell.exe ... -File .\run-task.ps1 -Mode history
+powershell.exe ... -File .\run-task.ps1 -Mode fav -TimeoutMinutes 90
+powershell.exe ... -File .\run-task.ps1 -Mode backup
+
+# 4. 报告 / 托盘自启
+powershell.exe ... -File .\report.ps1
+powershell.exe ... -File .\register-task.ps1 -Tray
+```
+
+**环境要求**：Windows 10 1809+、PowerShell 5.1+（系统自带）、Edge 或 Chrome。7-Zip 仅加密备份需要。
+
+## 它怎么工作（以及为什么不碰你的密码）
+
+常见做法是让你交出 cookie / SESSDATA，再拿它去请求接口——等于把账号凭据交给脚本。
+
+B印象 反过来：**起一个专用浏览器，让浏览器自己去请求，凭据始终不出浏览器**。
+
+1. 专用 Edge profile（`登录态\`），首次由你本人扫码登录；
+2. 采集时通过 CDP 在这个浏览器内调用 B站 自己的接口；
+3. 数据返回后立即关闭浏览器。
+
+代价是多一个约 150 MB 的 profile 目录。`登录态\` 等价于你的账号，请不要拷贝、上传或分享。
+
+## 长什么样
+
+以下全部是**合成数据**，不含任何真实观看记录（见 [`docs/demo/README.md`](docs/demo/README.md)）。
+
+**按条件取数**（`query.ps1 -Table`）：
+
+![查询输出](docs/demo/query.png)
+
+**统计报告**（`report.ps1`）：
+
+![报告](docs/demo/report.png)
 
 ## 失效追踪（核心功能）
 
@@ -46,62 +121,13 @@ B 站不提供个人观看历史的导出，也不告诉你收藏里哪些已经
 
 - **采集范围**：观看记录 / 收藏增量 / 收藏全量 / 动态 / 关注，逐项开关；
 - **收藏夹**：拖拽调整采集顺序，每个夹选「全量采集 / 只每日增量 / 完全不采集」——「完全不采集」的夹在增量和全量里都会跳过，不产生任何请求；
-- **定时与间隔**：每个任务的执行时间，改完到「定时任务」点「应用计划任务」才写进系统；
+- **定时与间隔**：每个任务的执行时间，改完到「定时任务」点「应用」写入 `config.json`；托盘运行期间按它调度（2026-12-01 起不再依赖 Windows 计划任务）；
 - **已删除**：失效收藏按时间范围查看，带本地封面缩略图；
 - 页面 30 分钟没有请求就自行退出，不常驻、不开端口给局域网。
 
 **English UI / 英文界面**：在「高级 → 界面语言」选 `en-US`（或把 `config.json` 的 `"UiLanguage"` 改成 `"en-US"`）。托盘菜单、提示语与设置页切换为英文；数据路径、收藏夹名、视频标题保持原样——那是你的数据，不是界面文案。标题与说明的英文翻译在 `settings.html` 的内联字典里，未覆盖的条目自动回退中文，不会显示空白或报错。
 
 **能回答的问题**：我最近在看什么 / 时间花在哪个分区 / 哪些收藏已经废了 / 这条视频原来长什么样 / 我记得看过但搜不到。
-
-## 长什么样
-
-以下全部是**合成数据**，不含任何真实观看记录（见 [`docs/demo/README.md`](docs/demo/README.md)）。
-
-**回顾卡片**（`share.ps1`，单文件 HTML + 直出 PNG）：
-
-![回顾卡片](docs/demo/card.png)
-
-**按条件取数**（`query.ps1 -Table`）：
-
-![查询输出](docs/demo/query.png)
-
-**统计报告**（`report.ps1`）：
-
-![报告](docs/demo/report.png)
-
-## 快速开始
-
-```powershell
-# 1. 安装（自动挑盘、生成配置）
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
-
-# 2. 扫码登录（只做一次，必须本人）
-powershell.exe ... -File .\collect.ps1 -Login
-
-# 3. 跑第一次
-powershell.exe ... -File .\run-task.ps1 -Mode history
-powershell.exe ... -File .\run-task.ps1 -Mode fav -TimeoutMinutes 90
-powershell.exe ... -File .\run-task.ps1 -Mode backup
-
-# 4. 出报告 / 装托盘 / 注册计划任务
-powershell.exe ... -File .\report.ps1
-powershell.exe ... -File .\register-task.ps1 -Tray
-```
-
-需要 **Windows 10 1809+** + PowerShell 5.1+（系统自带）+ Edge 或 Chrome。通知优先走系统 Toast（加载失败时自动退回托盘气泡）；更旧的 Windows 不保证。7-Zip 仅备份功能需要。
-
-## 它怎么工作（以及为什么不碰你的密码）
-
-常见做法是让你交出 cookie / SESSDATA，再拿它去请求接口——等于把账号凭据交给脚本。
-
-这个工具反过来：**起一个专用浏览器，让浏览器自己去请求，凭据始终不出浏览器**。
-
-1. 专用 Edge profile（`登录态\`），首次扫码登录一次；
-2. 采集时通过 CDP 在这个浏览器内调用 B 站自己的接口；
-3. 数据返回后立即关闭浏览器。
-
-代价是多一个约 150 MB 的 profile 目录。
 
 ## 查询（只读，不联网）
 
@@ -124,36 +150,13 @@ powershell.exe ... -File .\register-task.ps1 -Tray
 - 时间支持 `yyyy-MM-dd` / `yyyy-MM-dd HH:mm`；只给日期时 `-To` 含当天
 - 只读：不写 `DataRoot`、不启动浏览器、不联网；索引缓存只写工具目录
 
-## 分享（离线生成卡片与数据包）
+## 其他能力：分享卡片与数据包（辅助，非主推）
 
-`share.ps1` 把一段时间的记录变成能直接发出去的东西。**只生成，不发布**：
+> 分享卡片与数据包是早期附带的小工具，**不是主推能力**；主推是本地归档、失效追踪与 AI 入口。它们只生成文件，不会发布到任何地方。
 
-```powershell
-.\share.ps1                      # 最近 30 天
-.\share.ps1 -Period 2026-10      # 某个月
-.\share.ps1 -Period 2026         # 整年
-.\share.ps1 -Period 2026-10 -NoTitles      # 隐去标题，并自动关掉封面墙
-.\share.ps1 -Sections topup,covers -Metrics hours,count   # 只留 UP 排行 + 封面墙
-.\share.ps1 -Title '十一月小结'              # 自定义大标题
-```
-
-- `-Sections` 选板块：`stats`（指标条）、`highlight`（看得最久）、`topup`（UP 排行）、`tags`（分区分布）、`covers`（封面墙）；默认全选，没数据的板块本来就会自动隐藏
-- `-Metrics` 选指标条里的格子：`hours` / `count` / `comp` / `days`；只在 `stats` 选上时生效
-- `-Title` 只改卡片大标题，`post.txt` 文案仍按完整统计生成
-
-产出到 `<DataRoot>\分享\<时间段>\`：
-
-| 文件 | 内容 |
-|---|---|
-| `card.png` | 卡片直出图（2× 分辨率、自动裁掉底部空白），不用自己截图 |
-| `card.html` | 单文件总结卡片，封面以 base64 内嵌，离线可开 |
-| `post.txt` | 现成文案，复制就能发 |
-| `payload\` | 数据包：`watch.jsonl` + `summary.json` + `manifest.json`（SHA256）+ `README.md` |
-
-- 默认带标题；`-NoTitles` 会同时关闭封面墙，因为封面图上就印着标题
-- `-IncludeFavorites` 额外导出这段时间新增的收藏
-- `-OnlyCard` / `-OnlyPack` 只出其中一件；`-NoPng` 跳过 PNG（只出 HTML 时用）
-- 数据包**不含私信、不含登录态、不含封面图片**
+- `share.ps1` 可把一段时间的记录生成单文件 HTML 卡片、直出 PNG（`card.png`）、`post.txt` 文案，以及数据包（`watch.jsonl` + `summary.json` + `manifest.json` + `README.md`）；支持 `-Period`、`-NoTitles`、`-Sections`、`-Metrics`、`-IncludeFavorites`、`-OnlyCard`、`-OnlyPack`、`-NoPng`。
+- 数据包不含私信、不含登录态、不含封面图片；默认带标题与封面墙，`-NoTitles` 会同时关掉封面墙。
+- 产出目录：`<DataRoot>\分享\<时间段>\`。详细参数见 `share.ps1 -Help` 或 `docs\自动化接口.md`。
 
 ## 私信与回复草稿（默认关闭，仅本地）
 
@@ -180,7 +183,7 @@ powershell.exe ... -File .\register-task.ps1 -Tray
 | `is_finish` 基本不可用 | 实测 1,199 条里只有 1 条为 1 |
 | 收藏总表**按视频去重** | 同一视频在多个夹只留最后一个归属 |
 | 拿不到播放器事件 | 拖进度条、倍速、暂停都记录不了，只有采样快照 |
-| **不提供视频下载** | 取链与下载不在本仓库范围内。需要时用专用下载器；本工具只负责"从归档里选出该下哪些"（`query.ps1 -OutList`） |
+| **不提供视频下载** | 取链与下载不在本仓库范围内。需要时用专用下载器；本工具只负责"从归档里选出该下哪些"（`query.ps1 -OutList`）。分发版 `actions.ps1 -Action download` 只创建 `<DataRoot>\下载\<bvid>\meta.json` 并可启动你指定的外部下载器，本身不下载、不附带下载器 |
 
 ## 可选：常驻采样（**默认关闭**）
 
@@ -196,7 +199,7 @@ powershell.exe ... -File .\register-task.ps1 -Sampling off   # 关掉
 
 ## 自动化与容错
 
-四个计划任务，全部经由 `run-task.ps1`：
+采集任务全部经由 `run-task.ps1`；**调度由托盘进程承载**（`tray.ps1` 的 `Invoke-AutoTick`，每 60 秒检查 `config.json` 的 `Schedule`）：托盘开着才跑，手动关掉就延后，下次打开补跑今天错过的（进度记在项目根 `automation-state.json`）。`register-task.ps1` 默认只把 OS 采集任务停用（不删除），`-LegacyScheduledTasks` 可退回旧的 Windows 计划任务模式。
 
 | 能力 | 说明 |
 |---|---|
@@ -209,10 +212,13 @@ powershell.exe ... -File .\register-task.ps1 -Sampling off   # 关掉
 
 | 任务 | 时间 |
 |---|---|
-| `DSH-BiliHistory` | 每天 04:00 |
-| `DSH-BiliDynamic` | 每天 04:10（特别关注 UP 的动态，仅本地） |
-| `DSH-BiliFavs` | 每周日 05:00（默认跳过"友情收藏"这类低优先级夹） |
-| `DSH-BiliBackup` | 每周日 06:00 |
+| 历史 | 每天 04:00 |
+| 动态 | 每天 04:10（特别关注 UP 的动态，仅本地） |
+| 快速收藏 | 每天 04:20（抓新增） |
+| UP 追踪 | 每天 04:30 |
+| 收藏滚动 | 每天 04:50（fresh 1 页 + roll 4 页） |
+| 关注 | 每周日 05:40 |
+| 备份 | 每周日 06:00 |
 
 ## 备份
 
@@ -264,17 +270,18 @@ powershell.exe ... -File .\restore.ps1 -CompareLive   # 解压到临时目录并
 
 ## 文档
 
-- [`docs/数据契约.md`](docs/数据契约.md) — 字段含义、单位、陷阱、退出码
 - [`docs/能力说明.md`](docs/能力说明.md) — **首次使用必读**：能得到什么、做不到什么、日常运行什么样
+- [`docs/功能清单.md`](docs/功能清单.md) — 已有能力盘点与可扩展项（含代价与风险）
+- [`docs/数据契约.md`](docs/数据契约.md) — 字段含义、单位、陷阱、退出码
+- [`docs/自动化接口.md`](docs/自动化接口.md) — 给其他 AI / 脚本：稳定接口、配方骨架、接入外部下载器
+- [`docs/AI引导-观看动作-20261226.md`](docs/AI引导-观看动作-20261226.md) — 给用户自己 AI 的完整引导 prompt 与接口速查（`ai-index` / `actions` / `ai-setup`）
 - [`docs/限制与不做.md`](docs/限制与不做.md) — 做不了 / 不好做 / 不该做，附原因与替代
-- [`docs/AI-交接说明.md`](docs/AI-交接说明.md) — 权限清单、风险、改造地图
 - [`docs/风险与合规声明.md`](docs/风险与合规声明.md) — 隐私 / 法律 / AI / 代码风险
 - [`docs/第三方代码政策.md`](docs/第三方代码政策.md) — 引入他人代码的三道门槛与许可清单
-- [`docs/自动化接口.md`](docs/自动化接口.md) — **给其他 AI**：稳定接口、四个配方骨架、接入外部下载器
-- [`docs/mcp.md`](docs/mcp.md) — MCP 客户端接入：`bili_query` / `bili_report` / `bili_content_stats`、错误口径、只读保证
 - [`docs/致谢.md`](docs/致谢.md) — 实际引入与参考过的项目（当前：无代码引入）
 - [`docs/备份到别处.md`](docs/备份到别处.md) — 换成 Syncthing / 坚果云 / rclone 的改法
-- [`docs/功能清单.md`](docs/功能清单.md) — 已有能力盘点与可扩展项（含代价与风险）
+- [`docs/AI-交接说明.md`](docs/AI-交接说明.md) — 权限清单、风险、改造地图
+- [`docs/发布说明模板-测试状态.md`](docs/发布说明模板-测试状态.md) — 每次发版必填的测试状态（含本次 0.1.2-local 实测记录）
 - [`config.example.json`](config.example.json) — 全部可配置项
 
 ## 关于你的权利
@@ -336,5 +343,14 @@ powershell.exe ... -File .\run-task.ps1 -Mode history                  # 先跑�
 
 `setup.ps1` 支持 `-Yes -DataRoot <路径> -NoLogin` 全非交互运行，你可以直接驱动。
 **扫码必须由主人本人完成**——不要代他登录，也不要索取 SESSDATA。
+
+### AI 动作入口与分发默认值（0.1.2 分发版）
+
+- 分发版**故意不带 `config.json`**：先让主人运行一次 `setup.ps1 -Yes -DataRoot <路径>`（或显式传数据目录：`ai-index.ps1` 接受 `-DataRoot <路径>` / `-ConfigFile <路径>`；`actions.ps1` 与 `ai-setup.ps1` 接受 `-DataRootOverride <路径>`），再运行 `ai-index.ps1`。
+- `ai-index.ps1`：给 AI 的 L0 manifest（`bili-ai-index/0.1`：数据源、大小、新鲜度、可用工具），不含标题/评论。
+- `actions.ps1`：AI 触发的动作入口，每次调用在 `<DataRoot>\_ai\actions.jsonl` 记一行 `origin:"ai"`；只读测试加 `-NoLog`。动作：`find`（本地优先，本地无命中或加 `-Online` 时追加 B站公开搜索候选）、`open -Bvid/-Url`、`play -LocalFile [-Player dandanplay|mpv|system]`、`download -Bvid [-Downloader <exe>]`、`log -ActionName favorite|watch-later`。`find` 返回 `ok:false` 表示本地查询失败（即使在线候选已返回）。
+- `ai-setup.ps1`：探测 dandanplay / mpv / potplayer 并写 `<DataRoot>\_ai\players.json`，供 `actions.ps1 -Action play` 使用。
+- 默认值：`config.example.json` 里 `AllowLogin=false`、`DistributionMode=true`——匿名只读功能可用，扫码登录/采集默认关闭；把 `AllowLogin` 改为 `true` 并重启托盘后即可采集个人数据。分发模式下托盘隐藏「评论监控」菜单，设置页隐藏 watch/tools 区块，对应 `/api/watch*`、`/api/tool` 返回 403。
+- 完整说明见 `docs\AI引导-观看动作-20261226.md`。
 
 </details>

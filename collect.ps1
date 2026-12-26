@@ -46,6 +46,8 @@ param(
     [switch]$NoCover,
     [int]$CoverWidth = 0,
     [int]$FavMaxPages = 0,
+    [int]$FavFreshPages = 0,
+    [int]$FavRollPages = 0,
     [switch]$IncludeLow,
     [int]$Top = 0,
     [switch]$Force,
@@ -63,7 +65,23 @@ param(
     [int]$Port = 9223,
     [int]$LoginTimeoutSec = 300,
     [switch]$Dynamic,
-    [int]$DynamicPages = 2
+    [int]$DynamicPages = 2,
+    [switch]$Collections,
+    [int]$CollectedMaxPages = 80,
+    [int]$CollectedDelayMs = 800,
+    [switch]$CollectionDetails,
+    [switch]$CollectionDetailForce,
+    [int]$CollectionDetailMax = 0,
+    [int]$CollectionDetailDelayMs = 1200,
+    [switch]$UpDynamics,
+    [switch]$UpDynAll,
+    [int]$UpDynMax = 0,
+    [int]$UpDynPages = 2,
+    [int]$UpDynKeep = 30,
+    [int]$UpDynDelayMs = 2000,
+    [int]$UpDynCoolEvery = 10,
+    [int]$UpDynCoolSec = 60,
+    [int]$UpDynAbortAfter = 3
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,6 +113,9 @@ if (Test-Path $ConfigFile) {
     catch { Write-Host "WARN: config.json unreadable, falling back to script folder." }
 }
 $DataRoot   = if ($Cfg -and $Cfg.DataRoot) { $Cfg.DataRoot } else { $Root }
+# Distribution mode: login is opt-in. Missing key = local mode (enabled) for backward compatibility.
+$script:LoginAllowed = $true
+if ($Cfg -and ($Cfg.PSObject.Properties.Name -contains 'AllowLogin')) { $script:LoginAllowed = [bool]$Cfg.AllowLogin }
 
 # Every non-ASCII path component comes from config.json. Nothing here may hold
 # a literal non-ASCII byte, or PS 5.1 would decode the whole file as GBK.
@@ -120,6 +141,7 @@ $DirDetail  = Join-Path $DataRoot (Get-DirName $Cfg 'Detail' 'details')
 . (Join-Path $Root 'lib\heat.ps1')
 . (Join-Path $Root 'lib\detail.ps1')
 . (Join-Path $Root 'lib\folders.ps1')
+. (Join-Path $Root 'lib\updyn.ps1')
 $StateFile  = Join-Path $DirHistory 'state.json'
 $EdgeExe    = if ($Cfg -and $Cfg.BrowserExe) { [string]$Cfg.BrowserExe } else { 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' }
 $HomeUrl    = 'https://www.bilibili.com/'
@@ -420,12 +442,14 @@ function Invoke-JsRetry {
     # Reconnects from scratch between attempts: a dead tab kills the websocket,
     # and reusing it is the one failure mode we actually hit.
     # ---------------------------------------------------------------------------
-param([int]$Port, [string]$Expression, [int]$TimeoutMs = 240000, [int]$Attempts = 3)
+param([int]$Port, [string]$Expression, [int]$TimeoutMs = 240000, [int]$Attempts = 3, [string]$PageUrl = '')
     $lastErr = $null
     for ($i = 1; $i -le $Attempts; $i++) {
         $ses = $null
         try {
-            $ses = Connect-PageSession -Port $Port
+            # PageUrl lets a branch run its fetch from the web origin (e.g. https://www.bilibili.com/)
+            # instead of the default lightweight API document; the space dynamic feed needs it.
+            if ($PageUrl) { $ses = Connect-PageSession -Port $Port -Url $PageUrl } else { $ses = Connect-PageSession -Port $Port }
             Write-Log ("page ready: {0}" -f $ses.Href)
             $out = Invoke-Js -Ws $ses.Ws -Expression $Expression -TimeoutMs $TimeoutMs
             return $out
@@ -770,7 +794,7 @@ $JsFavPage = @'
   const KNOWN = new Set(__KNOWN__);
   try {
     const out = [];
-    let pn = 1, pages = 0, exhausted = false, stopped = false, fresh = 0;
+    let pn = __START_PAGE__, pages = 0, exhausted = false, stopped = false, fresh = 0;
     while (pages < MAXPAGES) {
       const url = 'https://api.bilibili.com/x/v3/fav/resource/list?media_id=' + MEDIA_ID +
                   '&pn=' + pn + '&ps=20&platform=web&order=mtime&type=0&tid=0';
@@ -1070,7 +1094,7 @@ function Get-FavFolders {
 
 function Invoke-FavCollect {
     # ---------------------------------------------------------------------------
-param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$WithCover, [switch]$Force)
+param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$WithCover, [switch]$Force, [int]$FreshPages = 0, [int]$RollPages = 0)
 
     $master = Read-FavMaster
     Write-Log ("master loaded: {0} existing favorite(s)" -f $master.Count)
@@ -1082,16 +1106,21 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
     $grandNewInvalid = 0
 
     foreach ($folder in $Folders) {
-        $ckKey = [string]$folder.id
-        if (-not $Force -and $ck.ContainsKey($ckKey)) {
+        # Separate checkpoint lanes: the quick incremental run and the full /
+        # rolling run must not silence each other when they are 30 min apart.
+        $ckKey = $(if ($FavIncremental) { 'q:' + [string]$folder.id } else { 'f:' + [string]$folder.id })
+        $lastAt = ''
+        if ($ck.ContainsKey($ckKey)) { $lastAt = [string]$ck[$ckKey] }
+        elseif ($ck.ContainsKey([string]$folder.id)) { $lastAt = [string]$ck[[string]$folder.id] }
+        if (-not $Force -and $lastAt) {
             $ts = [datetime]::MinValue
-            if ([datetime]::TryParse([string]$ck[$ckKey], [ref]$ts) -and (((Get-Date) - $ts).TotalHours -lt 12)) {
+            if ([datetime]::TryParse($lastAt, [ref]$ts) -and (((Get-Date) - $ts).TotalHours -lt 12)) {
                 Write-Log ("skip '{0}' id={1}: done at {2}" -f $folder.title, $folder.id, $ts.ToString('HH:mm:ss'))
                 continue
             }
         }
         $pages = [int][Math]::Ceiling([double]$folder.count / 20.0) + 2
-        if ($MaxPages -gt 0 -and $pages -gt $MaxPages) { $pages = $MaxPages }
+        if ($MaxPages -gt 0 -and $pages -gt $MaxPages -and $RollPages -le 0 -and $FreshPages -le 0) { $pages = $MaxPages }
         Write-Log ("folder '{0}' id={1} count={2} pages<={3}" -f $folder.title, $folder.id, $folder.count, $pages)
 
         # Incremental mode needs the bvids already known for THIS folder; the
@@ -1109,16 +1138,64 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
             }
             $knownJson = $script:FavKnownAll
         }
-        $expr = $JsFavPage.Replace('__MEDIA_ID__', [string]$folder.id).Replace('__MAX_PAGES__', [string]$pages).Replace('__DELAY_MIN__', '1200').Replace('__DELAY_MAX__', '2000').Replace('__INCREMENTAL__', $(if ($FavIncremental) { 'true' } else { 'false' })).Replace('__KNOWN__', $knownJson)
-        $timeout = 60000 + ($pages * 2500)
-        $raw = Invoke-JsRetry -Port $Port -Expression $expr -TimeoutMs $timeout
-        $res = $raw | ConvertFrom-Json
-        if (-not $res.ok) {
-            Write-Log ("folder '{0}' failed: {1} {2}" -f $folder.title, $res.error, $res.message) 'ERROR'
-            continue
+        $items = @()
+        $scanPages = 0
+        $exhausted = $false
+        $stopped = $false
+        $rollNext = 0
+        if ($FreshPages -gt 0) {
+            # Newest favourites come first (order=mtime): the daily high-value
+            # slice for videos that were added recently and can disappear fast.
+            $fexpr = $JsFavPage.Replace('__MEDIA_ID__', [string]$folder.id).Replace('__MAX_PAGES__', [string]$FreshPages).Replace('__START_PAGE__', '1').Replace('__DELAY_MIN__', '1200').Replace('__DELAY_MAX__', '2000').Replace('__INCREMENTAL__', $(if ($FavIncremental) { 'true' } else { 'false' })).Replace('__KNOWN__', $knownJson)
+            $fto = 60000 + ($FreshPages * 2500)
+            $fr = (Invoke-JsRetry -Port $Port -Expression $fexpr -TimeoutMs $fto) | ConvertFrom-Json
+            if ($fr.ok) {
+                $items += @($fr.list)
+                $scanPages += [int]$fr.pages
+                if ($fr.exhausted) { $exhausted = $true }
+            } else {
+                Write-Log ("folder '{0}' fresh slice failed: {1} {2}" -f $folder.title, $fr.error, $fr.message) 'ERROR'
+            }
         }
-        $items = @($res.list)
-        Write-Log ("  fetched {0} item(s) over {1} page(s){2}" -f $items.Count, $res.pages, $(if ($res.stopped) { ' (incremental stop: page already known)' } else { '' }))
+        if ($RollPages -gt 0 -and [string]$folder.level -ne 'daily') {
+            # Old favourites: one page cursor per folder, wraps to page 1 at the
+            # end, so a full pass happens every ceil(pages/RollPages) days.
+            $startPage = 1
+            $rollKey = 'roll:' + [string]$folder.id
+            if ($ck.ContainsKey($rollKey)) {
+                $tmp = 0
+                if ([int]::TryParse([string]$ck[$rollKey], [ref]$tmp)) { $startPage = $tmp }
+            }
+            if ($startPage -lt 1 -or $startPage -gt $pages) { $startPage = 1 }
+            $rexpr = $JsFavPage.Replace('__MEDIA_ID__', [string]$folder.id).Replace('__MAX_PAGES__', [string]$RollPages).Replace('__START_PAGE__', [string]$startPage).Replace('__DELAY_MIN__', '1200').Replace('__DELAY_MAX__', '2000').Replace('__INCREMENTAL__', $(if ($FavIncremental) { 'true' } else { 'false' })).Replace('__KNOWN__', $knownJson)
+            $rto = 60000 + ($RollPages * 2500)
+            $rr = (Invoke-JsRetry -Port $Port -Expression $rexpr -TimeoutMs $rto) | ConvertFrom-Json
+            if ($rr.ok) {
+                $items += @($rr.list)
+                $scanPages += [int]$rr.pages
+                if ($rr.exhausted) { $exhausted = $true }
+                if ($rr.stopped) { $stopped = $true }
+                $rollNext = $startPage + [int]$rr.pages
+                if ($rollNext -gt $pages) { $rollNext = 1 }
+            } else {
+                Write-Log ("folder '{0}' rolling slice failed: {1} {2}" -f $folder.title, $rr.error, $rr.message) 'ERROR'
+            }
+        }
+        if ($FreshPages -le 0 -and $RollPages -le 0) {
+            $expr = $JsFavPage.Replace('__MEDIA_ID__', [string]$folder.id).Replace('__MAX_PAGES__', [string]$pages).Replace('__START_PAGE__', '1').Replace('__DELAY_MIN__', '1200').Replace('__DELAY_MAX__', '2000').Replace('__INCREMENTAL__', $(if ($FavIncremental) { 'true' } else { 'false' })).Replace('__KNOWN__', $knownJson)
+            $timeout = 60000 + ($pages * 2500)
+            $raw = Invoke-JsRetry -Port $Port -Expression $expr -TimeoutMs $timeout
+            $res = $raw | ConvertFrom-Json
+            if (-not $res.ok) {
+                Write-Log ("folder '{0}' failed: {1} {2}" -f $folder.title, $res.error, $res.message) 'ERROR'
+                continue
+            }
+            $items = @($res.list)
+            $scanPages = [int]$res.pages
+            $exhausted = [bool]$res.exhausted
+            $stopped = [bool]$res.stopped
+        }
+        Write-Log ("  fetched {0} item(s) over {1} page(s){2}" -f $items.Count, $scanPages, $(if ($stopped) { ' (incremental stop: page already known)' } else { '' }))
 
         $newCount = 0
         $invCount = 0
@@ -1207,7 +1284,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
         # Detect items unfavourited since the last complete scan of this folder.
         # Only trust the diff when paging actually exhausted, otherwise a partial
         # fetch would mark live items as removed.
-        if ($res.exhausted) {
+        if ($exhausted -and $RollPages -le 0 -and $FreshPages -le 0) {
             $seen = @{}
             foreach ($it in $items) { $seen[(Get-FavKey $it)] = $true }
             $removedCount = 0
@@ -1250,6 +1327,7 @@ param([int]$Port, [object[]]$Folders, [int]$MaxPages, [int]$CoverWidth, [bool]$W
         $written = Write-FavMarkdown -Map $master -FolderTitle $folder.title -FolderId ([long]$folder.id)
         $totalNow = Write-FavMaster -Map $master
         $ck[$ckKey] = (Get-Date).ToString('o')
+        if ($RollPages -gt 0 -and $rollNext -gt 0) { $ck['roll:' + [string]$folder.id] = [string]$rollNext }
         Write-FavCheckpoint -Map $ck
         Write-Log ("  saved: new={0} invalid={1} md-rows={2} master={3}" -f $newCount, $invCount, $written, $totalNow)
         $grandNew += $newCount
@@ -1389,6 +1467,12 @@ Write-Log ("=== start | mode={0} port={1} maxpages={2} ===" -f $(if ($Login) {'l
 
 if (-not (Test-Path $EdgeExe)) { Write-Log "Edge not found at $EdgeExe" 'ERROR'; exit 2 }
 
+# Distribution default: AllowLogin=false -> no collection run (it needs the login profile).
+if (-not $script:LoginAllowed -and -not $Status) {
+    Write-Log 'collection is disabled by config (AllowLogin=false); set AllowLogin=true in config.json to enable login-based collection.' 'WARN'
+    exit 3
+}
+
 # Cheap preflight: when the machine has no usable route, every CDP attempt lands
 # on a browser error page and the run dies without saying why. Wait here first.
 if (-not $Login -and -not $Status) {
@@ -1400,6 +1484,10 @@ if (-not $Login -and -not $Status) {
 $browser = $null
 try {
     if ($Login) {
+        if (-not $script:LoginAllowed) {
+            Write-Log 'login is disabled by config (AllowLogin=false); set AllowLogin=true in config.json to sign in.' 'WARN'
+            exit 3
+        }
         Write-Log 'Opening a dedicated Edge window. Scan the QR code there to log in to Bilibili.'
         $browser = Start-Browser -Url $HomeUrl -Visible
         $null = Wait-CdpReady -Port $Port
@@ -1537,6 +1625,515 @@ try {
         }
         Write-Log ('dynamic: ' + $rows.Count + ' fetched from ' + $authors.Count + ' author(s), ' + $matched.Count + ' from special-follow, ' + $added + ' new, file=' + $outFile)
         Stop-Browser -Port $Port -Proc $browser
+        exit 0
+    }
+
+    if ($Collections) {
+        if ($CollectionDetails) {
+            Write-Log ('collections: -Collections and -CollectionDetails are mutually exclusive; run them one at a time') 'ERROR'
+            Stop-Browser -Port $Port -Proc $browser
+            exit 2
+        }
+        # "My followed collections / folders" (x/v3/fav/folder/collected/list).
+        # READ-ONLY: GET requests only; nothing is changed on Bilibili.
+        # Snapshot: <DataRoot>\<collections dir>\collected.jsonl (one row per item)
+        # Run log : <DataRoot>\<collections dir>\runs.jsonl (append only)
+        # The snapshot is replaced ONLY when every page was read, has_more is
+        # false, and count is PRESENT as a non-negative integer EQUAL to the
+        # number of distinct rows fetched; otherwise the previous snapshot
+        # stays untouched and the run is logged as ok=false (exit 4).
+        $encC = New-Object System.Text.UTF8Encoding($false)
+        $dirCol = Join-Path $DataRoot (Get-DirName $Cfg 'Collections' ([string][char]0x5408 + [char]0x96c6))
+        if (-not (Test-Path $dirCol)) { New-Item -ItemType Directory -Force -Path $dirCol | Out-Null }
+        $snapFile = Join-Path $dirCol 'collected.jsonl'
+        $runsFile = Join-Path $dirCol 'runs.jsonl'
+        $swCol = [System.Diagnostics.Stopwatch]::StartNew()
+        $nowIso = [DateTimeOffset]::Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", [System.Globalization.CultureInfo]::InvariantCulture)
+
+        $navJs = "(async () => { const r = await fetch('https://api.bilibili.com/x/web-interface/nav', { credentials: 'include' }); const j = await r.json(); const d = (j && j.data) || {}; return JSON.stringify({ code: j.code, isLogin: !!d.isLogin, mid: d.mid ? String(d.mid) : '' }); })()"
+        $navEnv = (Invoke-JsRetry -Port $Port -Expression $navJs -TimeoutMs 60000) | ConvertFrom-Json
+        if ([int]$navEnv.code -ne 0 -or -not $navEnv.isLogin -or -not $navEnv.mid) {
+            Write-Log ('collections: not logged in or nav failed (code ' + $navEnv.code + '); snapshot untouched') 'ERROR'
+            Stop-Browser -Port $Port -Proc $browser
+            exit 3
+        }
+        $selfMid = [string]$navEnv.mid
+
+        $jsCol = @'
+(async () => {
+  const r = await fetch('__URL__', { credentials: 'include' });
+  let j = null;
+  try { j = await r.json(); } catch (e) { return JSON.stringify({ code: -1, message: 'non-json response', has_more: false, count: null, list: [] }); }
+  const d = (j && j.data) || {};
+  const list = (d.list || []).map(function (it) {
+    const up = it.upper || {};
+    const n = function (v) { const x = Number(v); return isFinite(x) ? x : 0; };
+    return {
+      id: String(it.id), fid: String(it.fid == null ? '' : it.fid), mid: String(it.mid == null ? '' : it.mid),
+      type: n(it.type), attr: n(it.attr), attr_desc: String(it.attr_desc || ''),
+      title: String(it.title || ''), upper_mid: String(up.mid == null ? '' : up.mid), upper_name: String(up.name || ''),
+      cover: String(it.cover || ''), intro: String(it.intro || ''), link: String(it.link || ''), bvid: String(it.bvid || ''),
+      ctime: n(it.ctime), mtime: n(it.mtime), state: n(it.state),
+      fav_state: n(it.fav_state), media_count: n(it.media_count), view_count: n(it.view_count),
+      vt: n(it.vt), is_top: n(it.is_top), recent_fav: n(it.recent_fav),
+      play_switch: n(it.play_switch), cover_type: n(it.cover_type),
+      is_kid_playlist: !!it.is_kid_playlist
+    };
+  });
+  return JSON.stringify({ code: j.code, message: j.message || '', has_more: !!d.has_more, count: (d.count === undefined || d.count === null) ? null : Number(d.count), list: list });
+})()
+'@
+
+        $colRows = @()
+        $colById = @{}
+        $colRespCount = $null
+        $colHasMore = $true
+        $colCode = 0
+        $colPages = 0
+        $maxP = [Math]::Max(1, $CollectedMaxPages)
+        for ($pn = 1; $pn -le $maxP; $pn++) {
+            if ($pn -gt 1 -and $CollectedDelayMs -gt 0) { Start-Sleep -Milliseconds $CollectedDelayMs }
+            $u = 'https://api.bilibili.com/x/v3/fav/folder/collected/list?up_mid=' + [uri]::EscapeDataString($selfMid) + '&pn=' + $pn + '&ps=20&platform=web'
+            $expr = $jsCol.Replace('__URL__', $u.Replace('\', '\\').Replace("'", "\'"))
+            $envC = $null
+            try { $envC = (Invoke-JsRetry -Port $Port -Expression $expr -TimeoutMs 60000) | ConvertFrom-Json }
+            catch { Write-Log ('collections page ' + $pn + ' failed: ' + $_.Exception.Message) 'WARN'; $colCode = -1; break }
+            $colCode = [int]$envC.code
+            if ($colCode -ne 0) { Write-Log ('collections page ' + $pn + ' returned code ' + $colCode + ' ' + [string]$envC.message) 'WARN'; break }
+            $colPages = $pn
+            if ($null -ne $envC.count) { $parsedCount = 0; if ([int]::TryParse([string]$envC.count, [ref]$parsedCount)) { $colRespCount = $parsedCount } }
+            $items = @($envC.list)
+            foreach ($it in $items) {
+                if (-not $it) { continue }
+                $idC = [string]$it.id
+                if (-not $idC) { continue }
+                if (-not $colById.ContainsKey($idC)) { $colById[$idC] = $colRows.Count; $colRows += $it }
+            }
+            $colHasMore = [bool]$envC.has_more
+            Write-Log ('collections page ' + $pn + ': ' + $items.Count + ' item(s), total so far ' + $colRows.Count + ', has_more=' + $colHasMore)
+            if (-not $colHasMore -or $items.Count -eq 0) { break }
+        }
+
+        # A snapshot is complete ONLY when every page succeeded, has_more is
+        # false, and the API reported a non-negative count equal to the number
+        # of distinct rows fetched. A missing/non-numeric count is NOT trusted:
+        # an empty page list with count=null must never wipe the old snapshot.
+        $countOk = ($null -ne $colRespCount) -and ($colRespCount -ge 0) -and ($colRows.Count -eq $colRespCount)
+        $complete = ($colCode -eq 0) -and (-not $colHasMore) -and ($colPages -ge 1) -and $countOk
+        if (-not $complete) {
+            $runFail = [ordered]@{ run_at = $nowIso; mode = 'collections'; ok = $false; code = $colCode; pages = $colPages; fetched = $colRows.Count; api_count = $colRespCount; has_more = $colHasMore; duration_ms = [long]$swCol.ElapsedMilliseconds }
+            try { [System.IO.File]::AppendAllText($runsFile, (($runFail | ConvertTo-Json -Compress) + "`r`n"), $encC) } catch { }
+            Write-Log ('collections: incomplete snapshot ignored (code=' + $colCode + ' pages=' + $colPages + ' fetched=' + $colRows.Count + ' api_count=' + [string]$colRespCount + ' has_more=' + $colHasMore + ')') 'ERROR'
+            Stop-Browser -Port $Port -Proc $browser
+            exit 4
+        }
+
+        # First-seen bookkeeping: keep the earliest first_seen_at we ever wrote.
+        $prevFirst = @{}
+        $prevIds = @{}
+        if (Test-Path -LiteralPath $snapFile) {
+            foreach ($l in [System.IO.File]::ReadLines($snapFile, [System.Text.Encoding]::UTF8)) {
+                if (-not $l.Trim()) { continue }
+                try { $o = $l | ConvertFrom-Json } catch { continue }
+                $idP = [string]$o.id
+                if ($idP) { $prevIds[$idP] = 1; if ($o.first_seen_at) { $prevFirst[$idP] = [string]$o.first_seen_at } }
+            }
+        }
+
+        $sbCol = New-Object System.Text.StringBuilder
+        $newCount = 0
+        $t21 = 0
+        foreach ($it in $colRows) {
+            $idC = [string]$it.id
+            $first = $nowIso
+            if ($prevFirst.ContainsKey($idC)) { $first = $prevFirst[$idC] } else { $newCount++ }
+            if ([int]$it.type -eq 21) { $t21++ }
+            $rec = [ordered]@{
+                id = $idC; fid = [string]$it.fid; mid = [string]$it.mid; type = [int]$it.type; attr = [int]$it.attr; attr_desc = [string]$it.attr_desc
+                state = [int]$it.state; title = [string]$it.title; upper_mid = [string]$it.upper_mid; upper_name = [string]$it.upper_name
+                cover = [string]$it.cover; intro = [string]$it.intro; link = [string]$it.link; bvid = [string]$it.bvid
+                ctime = [long]$it.ctime; mtime = [long]$it.mtime; fav_state = [int]$it.fav_state; media_count = [int]$it.media_count
+                view_count = [long]$it.view_count; vt = [int]$it.vt; is_top = [int]$it.is_top; recent_fav = [int]$it.recent_fav
+                play_switch = [int]$it.play_switch; cover_type = [int]$it.cover_type; is_kid_playlist = [bool]$it.is_kid_playlist
+                first_seen_at = $first; last_seen_at = $nowIso
+            }
+            [void]$sbCol.Append(($rec | ConvertTo-Json -Compress -Depth 4)).Append("`r`n")
+        }
+        $dropped = 0
+        foreach ($k in $prevIds.Keys) { if (-not $colById.ContainsKey([string]$k)) { $dropped++ } }
+
+        $tmpCol = Join-Path $dirCol ('.collected-' + [guid]::NewGuid().ToString('N') + '.tmp')
+        try {
+            [System.IO.File]::WriteAllText($tmpCol, $sbCol.ToString(), $encC)
+            if ([System.IO.File]::Exists($snapFile)) { [System.IO.File]::Replace($tmpCol, $snapFile, [NullString]::Value) }
+            else { [System.IO.File]::Move($tmpCol, $snapFile) }
+        } catch {
+            try { if ([System.IO.File]::Exists($tmpCol)) { [System.IO.File]::Delete($tmpCol) } } catch { }
+            throw
+        }
+        $runOk = [ordered]@{ run_at = $nowIso; mode = 'collections'; ok = $true; code = $colCode; pages = $colPages; fetched = $colRows.Count; api_count = $colRespCount; has_more = $colHasMore; new = $newCount; dropped = $dropped; type21 = $t21; duration_ms = [long]$swCol.ElapsedMilliseconds }
+        try { [System.IO.File]::AppendAllText($runsFile, (($runOk | ConvertTo-Json -Compress) + "`r`n"), $encC) } catch { }
+        Write-Log ('collections: ' + $colRows.Count + ' followed item(s), type21=' + $t21 + ', new=' + $newCount + ', dropped=' + $dropped + ' -> ' + $snapFile)
+        Stop-Browser -Port $Port -Proc $browser
+        exit 0
+    }
+
+    if ($CollectionDetails) {
+        # Per-season detail snapshots for followed UGC seasons (type 21) listed in
+        # collected.jsonl: x/space/fav/season/list?season_id=<id>&pn=N&ps=20
+        # Output: <DataRoot>\<collections dir>\<season_id>.jsonl
+        #   line 1 : {"kind":"season", ...info..., "code":0, "observed_at":...}
+        #   line 2+: {"kind":"media", ...}
+        # An API refusal (non-zero code, e.g. -404 for an invalid season) is
+        # stored as a one-line season record carrying that code so the audit
+        # preset can flag it; a network error writes nothing (old file kept).
+        # Seasons whose detail file is younger than 18h are skipped unless
+        # -CollectionDetailForce is given, so an interrupted run can resume.
+        $encC = New-Object System.Text.UTF8Encoding($false)
+        $dirCol = Join-Path $DataRoot (Get-DirName $Cfg 'Collections' ([string][char]0x5408 + [char]0x96c6))
+        if (-not (Test-Path $dirCol)) { New-Item -ItemType Directory -Force -Path $dirCol | Out-Null }
+        $snapFile = Join-Path $dirCol 'collected.jsonl'
+        $runsFile = Join-Path $dirCol 'runs.jsonl'
+        if (-not (Test-Path -LiteralPath $snapFile)) {
+            Write-Log ('collections details: snapshot not found: ' + $snapFile) 'ERROR'
+            Stop-Browser -Port $Port -Proc $browser
+            exit 2
+        }
+        $allTargets = @()
+        foreach ($l in [System.IO.File]::ReadLines($snapFile, [System.Text.Encoding]::UTF8)) {
+            if (-not $l.Trim()) { continue }
+            try { $o = $l | ConvertFrom-Json } catch { continue }
+            if ([int]$o.type -eq 21 -and [string]$o.id) { $allTargets += $o }
+        }
+        Write-Log ('collections details: ' + $allTargets.Count + ' type-21 season(s) in snapshot, max per run=' + $CollectionDetailMax + ' (0=all), fresh(<18h) skipped first, then first N work items taken')
+
+        $jsSeason = @'
+(async () => {
+  const r = await fetch('__URL__', { credentials: 'include' });
+  let j = null;
+  try { j = await r.json(); } catch (e) { return JSON.stringify({ code: -1, message: 'non-json response', medias: [] }); }
+  const d = (j && j.data) || {};
+  const inf = d.info || {};
+  const iu = inf.upper || {};
+  const n = function (v) { const x = Number(v); return isFinite(x) ? x : 0; };
+  const medias = (d.medias || []).map(function (m) {
+    const up = m.upper || {};
+    const ci = m.cnt_info || {};
+    return { id: String(m.id == null ? '' : m.id), type: n(m.type), title: String(m.title || ''), cover: String(m.cover || ''),
+      bvid: String(m.bvid || ''), ctime: n(m.ctime), pubtime: n(m.pubtime), duration: n(m.duration),
+      upper_mid: String(up.mid == null ? '' : up.mid), upper_name: String(up.name || ''),
+      play: n(ci.play), danmaku: n(ci.danmaku), collect: n(ci.collect), vt: n(m.vt), is_self_view: !!m.is_self_view };
+  });
+  return JSON.stringify({ code: j.code, message: j.message || '', info: { id: String(inf.id == null ? '' : inf.id), title: String(inf.title || ''), season_type: n(inf.season_type), upper_mid: String(iu.mid == null ? '' : iu.mid), upper_name: String(iu.name || ''), cover: String(inf.cover || ''), media_count: (inf.media_count === undefined || inf.media_count === null || inf.media_count === '' || !isFinite(Number(inf.media_count))) ? null : Number(inf.media_count), ctime: n(inf.ctime), mtime: n(inf.mtime), description: String(inf.description || '') }, medias: medias });
+})()
+'@
+
+        $swD = [System.Diagnostics.Stopwatch]::StartNew()
+        $startedIso = [DateTimeOffset]::Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", [System.Globalization.CultureInfo]::InvariantCulture)
+        $done = 0; $invalidated = 0; $skipped = 0; $failed = 0; $mismatch = 0; $attempted = 0
+        for ($di = 0; $di -lt $allTargets.Count; $di++) {
+            $t = $allTargets[$di]
+            $sid = [string]$t.id
+            $file = Join-Path $dirCol ($sid + '.jsonl')
+            if (-not $CollectionDetailForce -and (Test-Path -LiteralPath $file)) {
+                $ageH = ((Get-Date) - (Get-Item -LiteralPath $file).LastWriteTime).TotalHours
+                if ($ageH -lt 18) { $skipped++; continue }
+            }
+            # -CollectionDetailMax counts seasons actually attempted in THIS run
+            # (fresh ones skipped above do not consume the budget).
+            if ($CollectionDetailMax -gt 0 -and $attempted -ge $CollectionDetailMax) { break }
+            if ($attempted -gt 0 -and $CollectionDetailDelayMs -gt 0) { Start-Sleep -Milliseconds $CollectionDetailDelayMs }
+            $attempted++
+            $obs = [DateTimeOffset]::Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", [System.Globalization.CultureInfo]::InvariantCulture)
+            $firstEnv = $null
+            $netErr = ''
+            $failCode = 0
+            $failMsg = ''
+            $info = $null
+            $medias = New-Object System.Collections.ArrayList
+            $pagesDone = 0
+            $total = $null
+            $truncated = $false
+            $p = 1
+            while ($true) {
+                $u = 'https://api.bilibili.com/x/space/fav/season/list?season_id=' + [uri]::EscapeDataString($sid) + '&pn=' + $p + '&ps=20'
+                $expr = $jsSeason.Replace('__URL__', $u.Replace('\', '\\').Replace("'", "\'"))
+                $envS = $null
+                try { $envS = (Invoke-JsRetry -Port $Port -Expression $expr -TimeoutMs 60000) | ConvertFrom-Json }
+                catch { $netErr = $_.Exception.Message; break }
+                if ($p -eq 1) { $firstEnv = $envS }
+                if ([int]$envS.code -ne 0) { $failCode = [int]$envS.code; $failMsg = [string]$envS.message; break }
+                if ($p -eq 1) {
+                    $info = $envS.info
+                    if ($info -and $null -ne $info.media_count) { $pTmp = 0; if ([int]::TryParse([string]$info.media_count, [ref]$pTmp)) { $total = $pTmp } }
+                }
+                $md = @($envS.medias)
+                foreach ($m in $md) { if ($m) { [void]$medias.Add($m) } }
+                $pagesDone = $p
+                if ($md.Count -lt 20) { break }
+                if ($null -ne $total -and $medias.Count -ge $total) { break }
+                if ($p -ge 60) { $truncated = $true; break }
+                $p++
+                if ($CollectionDetailDelayMs -gt 0) { Start-Sleep -Milliseconds $CollectionDetailDelayMs }
+            }
+
+            if ($netErr) {
+                $failed++
+                Write-Log ('collections detail ' + $sid + ': network error: ' + $netErr) 'WARN'
+                continue
+            }
+            # Only permanent refusals are recorded as a one-line status record.
+            # Rate limits / auth errors (-412, -799, -101 ...) are transient:
+            # keep any previous snapshot and report the run as partial (exit 4).
+            $isRefusal = $false
+            foreach ($rc in @(-404, -400, 62002, 62004, 62006)) { if ($failCode -eq $rc) { $isRefusal = $true } }
+            if ($failCode -ne 0 -and -not $isRefusal) {
+                $failed++
+                Write-Log ('collections detail ' + $sid + ': transient API code ' + $failCode + ' ' + $failMsg) 'WARN'
+                continue
+            }
+            if ($failCode -ne 0) {
+                $statusRec = [ordered]@{ kind = 'season'; id = $sid; title = [string]$t.title; season_type = 0; upper_mid = [string]$t.upper_mid; upper_name = [string]$t.upper_name; cover = ''; media_count = [int]$t.media_count; ctime = 0; mtime = 0; description = ''; code = $failCode; message = $failMsg; observed_at = $obs; pages = 0; fetched = 0 }
+                $tmpD = Join-Path $dirCol ('.' + $sid + '-' + [guid]::NewGuid().ToString('N') + '.tmp')
+                try {
+                    [System.IO.File]::WriteAllText($tmpD, (($statusRec | ConvertTo-Json -Compress -Depth 4) + "`r`n"), $encC)
+                    if ([System.IO.File]::Exists($file)) { [System.IO.File]::Replace($tmpD, $file, [NullString]::Value) } else { [System.IO.File]::Move($tmpD, $file) }
+                } catch { try { if ([System.IO.File]::Exists($tmpD)) { [System.IO.File]::Delete($tmpD) } } catch { } ; $failed++; continue }
+                $invalidated++
+                Write-Log ('collections detail ' + $sid + ': API code ' + $failCode + ' ' + $failMsg) 'WARN'
+                continue
+            }
+            if ($null -eq $info) { $failed++; continue }
+
+            # Completeness gate: never persist a short/truncated detail page
+            # chain as code 0 success. The declared info.media_count must be a
+            # non-negative integer and exactly equal the number of media rows
+            # fetched, and the 60-page safety cap must not have been hit.
+            $declaredCount = $null
+            if ($null -ne $info.media_count) { $tmpDecl = 0; if ([int]::TryParse([string]$info.media_count, [ref]$tmpDecl)) { $declaredCount = $tmpDecl } }
+            if ($truncated -or $null -eq $declaredCount -or $declaredCount -lt 0 -or $medias.Count -ne $declaredCount) {
+                $declTxt = 'missing'
+                if ($null -ne $declaredCount) { $declTxt = [string]$declaredCount }
+                $failed++
+                Write-Log ('collections detail ' + $sid + ': incomplete detail NOT saved (fetched=' + $medias.Count + ' declared=' + $declTxt + ' truncated=' + $truncated + '); previous file kept') 'WARN'
+                continue
+            }
+
+            $seasonRec = [ordered]@{ kind = 'season'; id = $sid; title = [string]$info.title; season_type = [int]$info.season_type; upper_mid = [string]$info.upper_mid; upper_name = [string]$info.upper_name; cover = [string]$info.cover; media_count = [int]$info.media_count; ctime = [long]$info.ctime; mtime = [long]$info.mtime; description = [string]$info.description; code = 0; message = ''; observed_at = $obs; pages = $pagesDone; fetched = $medias.Count }
+            $sbD = New-Object System.Text.StringBuilder
+            [void]$sbD.Append(($seasonRec | ConvertTo-Json -Compress -Depth 4)).Append("`r`n")
+            $mi = 0
+            foreach ($m in $medias) {
+                $mrec = [ordered]@{ kind = 'media'; season_id = $sid; index = $mi; id = [string]$m.id; type = [int]$m.type; title = [string]$m.title; cover = [string]$m.cover; bvid = [string]$m.bvid; ctime = [long]$m.ctime; pubtime = [long]$m.pubtime; duration = [long]$m.duration; upper_mid = [string]$m.upper_mid; upper_name = [string]$m.upper_name; play = [long]$m.play; danmaku = [long]$m.danmaku; collect = [long]$m.collect; vt = [int]$m.vt }
+                [void]$sbD.Append(($mrec | ConvertTo-Json -Compress -Depth 4)).Append("`r`n")
+                $mi++
+            }
+            $tmpD = Join-Path $dirCol ('.' + $sid + '-' + [guid]::NewGuid().ToString('N') + '.tmp')
+            try {
+                [System.IO.File]::WriteAllText($tmpD, $sbD.ToString(), $encC)
+                if ([System.IO.File]::Exists($file)) { [System.IO.File]::Replace($tmpD, $file, [NullString]::Value) } else { [System.IO.File]::Move($tmpD, $file) }
+            } catch { try { if ([System.IO.File]::Exists($tmpD)) { [System.IO.File]::Delete($tmpD) } } catch { } ; $failed++; continue }
+            $done++
+            if ($medias.Count -ne [int]$info.media_count) {
+                $mismatch++
+                Write-Log ('collections detail ' + $sid + ': fetched ' + $medias.Count + ' media(s) but info.media_count=' + [int]$info.media_count) 'WARN'
+            }
+            if (($done % 20) -eq 0) { Write-Log ('collections details: done=' + $done + ' invalidated=' + $invalidated + ' skipped=' + $skipped + ' failed=' + $failed + ' elapsed=' + [int]$swD.Elapsed.TotalSeconds + 's') }
+        }
+        $finishedIso = [DateTimeOffset]::Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", [System.Globalization.CultureInfo]::InvariantCulture)
+        $runD = [ordered]@{ run_at = $finishedIso; mode = 'collection-details'; ok = ($failed -eq 0); started_at = $startedIso; target = $allTargets.Count; max_per_run = $CollectionDetailMax; attempted = $attempted; done = $done; invalidated = $invalidated; skipped = $skipped; failed = $failed; count_mismatch = $mismatch; duration_ms = [long]$swD.ElapsedMilliseconds }
+        try { [System.IO.File]::AppendAllText($runsFile, (($runD | ConvertTo-Json -Compress) + "`r`n"), $encC) } catch { }
+        Write-Log ('collections details: done=' + $done + ' invalidated=' + $invalidated + ' skipped=' + $skipped + ' failed=' + $failed + ' mismatch=' + $mismatch + ' -> ' + $dirCol)
+        Stop-Browser -Port $Port -Proc $browser
+        if ($failed -gt 0) { exit 4 }
+        exit 0
+    }
+
+    if ($UpDynamics) {
+        # Per-UP dynamics backfill (T3 / P5 seat check). READ-ONLY GET on
+        # x/polymer/web-dynamic/v1/feed/space?host_mid=<mid> (no WBI needed).
+        # Snapshot: <Dynamic>\<per-UP dir, the CJK chars U+6309 'UP'>\<mid>.json (one per UP, atomically replaced):
+        #   { schema, mid, uname, is_special, checked_at, ok, code, message, error,
+        #     pages_fetched, has_more, fetched_count, last_dynamic_at, last_dynamic_ts,
+        #     last_dynamic_title, last_dynamic_id, recent_dynamics[] }
+        # New items are merged (dedupe by id against all *.jsonl in the Dynamic dir) into
+        # <Dynamic>\YYYY-MM-DD.jsonl with the same row shape as -Dynamic.
+        # Throttle: -UpDynDelayMs between requests, a -UpDynCoolSec pause after every
+        # -UpDynCoolEvery attempted UPs, and a pause on blocked codes; after
+        # -UpDynAbortAfter consecutive blocked responses the run aborts and the
+        # remaining UPs get an explicit error snapshot (never silently dropped).
+        if ($Collections -or $CollectionDetails) { Write-Log 'up-dynamics: -UpDynamics cannot be combined with -Collections/-CollectionDetails' 'ERROR'; Stop-Browser -Port $Port -Proc $browser; exit 2 }
+        $encU = New-Object System.Text.UTF8Encoding($false)
+        $dirDynU = Join-Path $DataRoot (Get-DirName $Cfg 'Dynamic' ([string][char]0x52a8 + [char]0x6001))
+        $dirBy = Join-Path $dirDynU ([string][char]0x6309 + 'UP')
+        if (-not (Test-Path $dirBy)) { New-Item -ItemType Directory -Force -Path $dirBy | Out-Null }
+        $followFile = Join-Path (Join-Path $DataRoot (Get-DirName $Cfg 'Follow' 'follows')) 'members.jsonl'
+        $spTag = ([string]([char]0x7279)) + ([string]([char]0x522b)) + ([string]([char]0x5173)) + ([string]([char]0x6ce8))
+
+        $targetsU = @(Get-UpDynTargets -FollowFile $followFile -All:$UpDynAll -Max $UpDynMax)
+        if ($targetsU.Count -eq 0) { Write-Log 'up-dynamics: no targets (members.jsonl missing or no special-follow members)' 'ERROR'; Stop-Browser -Port $Port -Proc $browser; exit 2 }
+        Write-Log ('up-dynamics: ' + $targetsU.Count + ' UP(s) to check (all=' + [bool]$UpDynAll + ', pages=' + $UpDynPages + ', delay=' + $UpDynDelayMs + 'ms, cool every ' + $UpDynCoolEvery + ' -> ' + $UpDynCoolSec + 's, abort after ' + $UpDynAbortAfter + ' blocked)')
+
+        $jsUp = @'
+(async () => {
+  const r = await fetch('__URL__', { credentials: 'include' });
+  let j = null;
+  try { j = await r.json(); } catch (e) { return JSON.stringify({ code: -1, message: 'non-json response', offset: '', has_more: false, items: [] }); }
+  const d = (j && j.data) || {};
+  const items = (d.items || []).map(function (it) {
+    const a = (it.modules && it.modules.module_author) || {};
+    const dy = (it.modules && it.modules.module_dynamic) || {};
+    const mj = dy.major || {};
+    let t = (dy.desc && dy.desc.text) || (mj.archive && mj.archive.title) || (mj.opus && mj.opus.title) || '';
+    return { id: it.id_str, type: it.type, mid: a.mid, uname: a.name, ts: a.pub_ts,
+             major_type: (mj.type || ''), additional_type: (dy.additional_type || ''),
+             title: String(t || '').slice(0, 100) };
+  });
+  return JSON.stringify({ code: j.code, message: j.message || '', offset: d.offset || '', has_more: !!d.has_more, items: items });
+})()
+'@
+
+        $seenDyn = @{}
+        foreach ($dfile in @(Get-ChildItem -LiteralPath $dirDynU -Filter '*.jsonl' -File -ErrorAction SilentlyContinue)) {
+            foreach ($dl in [System.IO.File]::ReadLines($dfile.FullName, [System.Text.Encoding]::UTF8)) {
+                if ($dl -match '"id":"([^"]+)"') { $seenDyn[$matches[1]] = 1 }
+            }
+        }
+
+        $blockedCodes = @(-412, -799, -509, -352, -101)
+        $upOk = 0; $upErr = 0; $upNew = 0; $upApiOk = 0; $blockedRun = 0; $lastBlockCode = 0; $aborted = $false; $abortReason = ''; $attemptedU = 0
+        $dayFileU = Join-Path $dirDynU ((Get-Date -Format 'yyyy-MM-dd') + '.jsonl')
+        for ($ui = 0; $ui -lt $targetsU.Count; $ui++) {
+            $tu = $targetsU[$ui]
+            $midU = [string]$tu.mid
+            if ($attemptedU -gt 0 -and $UpDynDelayMs -gt 0) { Start-Sleep -Milliseconds $UpDynDelayMs }
+            if ($UpDynCoolEvery -gt 0 -and $attemptedU -gt 0 -and ($attemptedU % $UpDynCoolEvery) -eq 0 -and $UpDynCoolSec -gt 0) {
+                Write-Log ('up-dynamics: cooldown ' + $UpDynCoolSec + 's after ' + $attemptedU + ' UP(s)')
+                Start-Sleep -Seconds $UpDynCoolSec
+            }
+            $attemptedU++
+            $checkedIso = [DateTimeOffset]::Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", [System.Globalization.CultureInfo]::InvariantCulture)
+            $offsetU = ''; $pagesU = 0; $hasMoreU = $false; $codeU = 0; $msgU = ''; $errU = ''
+            $itemsU = New-Object System.Collections.ArrayList
+            for ($pu = 1; $pu -le [Math]::Max(1, $UpDynPages); $pu++) {
+                if ($pu -gt 1 -and $UpDynDelayMs -gt 0) { Start-Sleep -Milliseconds $UpDynDelayMs }
+                $uU = 'https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?host_mid=' + [uri]::EscapeDataString($midU)
+                if ($offsetU) { $uU = $uU + '&offset=' + [uri]::EscapeDataString($offsetU) }
+                $exprU = $jsUp.Replace('__URL__', $uU.Replace('\', '\\').Replace("'", "\'"))
+                $envU = $null
+                try { $envU = (Invoke-JsRetry -Port $Port -Expression $exprU -TimeoutMs 60000 -PageUrl $HomeUrl) | ConvertFrom-Json }
+                catch { $errU = 'request failed: ' + $_.Exception.Message; $codeU = -1; break }
+                $codeU = [int]$envU.code; $msgU = [string]$envU.message
+                if ($codeU -ne 0) { $errU = 'API code ' + $codeU + ' ' + $msgU; break }
+                $pagesU++
+                foreach ($itU in @($envU.items)) { if ($itU) { [void]$itemsU.Add($itU) } }
+                $offsetU = [string]$envU.offset
+                $hasMoreU = [bool]$envU.has_more
+                if (-not $hasMoreU -or -not $offsetU) { break }
+            }
+            $okU = ($errU -eq '' -and $pagesU -ge 1)
+            $apiOkU = $okU
+            $persistOkU = $true
+
+            $uniq = @{}
+            foreach ($itU in $itemsU) { $idU = [string]$itU.id; if ($idU -and -not $uniq.ContainsKey($idU)) { $uniq[$idU] = $itU } }
+            $sortedU = @($uniq.Values | Sort-Object -Property @{ Expression = { [long]$_.ts }; Descending = $true }, @{ Expression = { [string]$_.id }; Descending = $false })
+            $recentU = @()
+            foreach ($itU in ($sortedU | Select-Object -First ([Math]::Max(1, $UpDynKeep)))) {
+                $tsX = 0L; try { $tsX = [long]$itU.ts } catch { }
+                $recentU += [ordered]@{ id = [string]$itU.id; type = [string]$itU.type; ts = $tsX; title = [string]$itU.title; major_type = [string]$itU.major_type; additional_type = [string]$itU.additional_type }
+            }
+            $lastTsU = 0L; $lastAtU = $null; $lastTitleU = ''; $lastIdU = ''
+            if ($okU -and $sortedU.Count -gt 0) {
+                $fU = $sortedU[0]; try { $lastTsU = [long]$fU.ts } catch { }
+                if ($lastTsU -gt 0) { $lastAtU = [DateTimeOffset]::FromUnixTimeSeconds($lastTsU).ToOffset([TimeSpan]::FromHours(8)).ToString("yyyy-MM-dd'T'HH:mm:sszzz", [System.Globalization.CultureInfo]::InvariantCulture) }
+                $lastTitleU = [string]$fU.title; $lastIdU = [string]$fU.id
+            }
+
+            $sbNewU = New-Object System.Text.StringBuilder
+            $newThisU = 0
+            $newIdsU = New-Object System.Collections.ArrayList
+            if ($okU) {
+                foreach ($itU in $sortedU) {
+                    $idU = [string]$itU.id
+                    if (-not $idU -or $seenDyn.ContainsKey($idU)) { continue }
+                    $tsX = 0L; try { $tsX = [long]$itU.ts } catch { }
+                    $whenU = ''
+                    if ($tsX -gt 0) { $whenU = [DateTimeOffset]::FromUnixTimeSeconds($tsX).ToOffset([TimeSpan]::FromHours(8)).ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) }
+                    $rowU = [ordered]@{ id = $idU; type = [string]$itU.type; mid = [string]$itU.mid; uname = [string]$itU.uname; pub_time = $whenU; ts = $tsX; major_type = [string]$itU.major_type; additional_type = [string]$itU.additional_type; title = [string]$itU.title; url = ('https://t.bilibili.com/' + $idU) }
+                    [void]$sbNewU.Append((($rowU | ConvertTo-Json -Compress) + "`r`n"))
+                    [void]$newIdsU.Add($idU); $newThisU++
+                }
+                if ($sbNewU.Length -gt 0) {
+                    try {
+                        Write-UpDynRows -Path $dayFileU -Text $sbNewU.ToString() -Encoding $encU
+                        foreach ($idX in $newIdsU) { $seenDyn[[string]$idX] = 1 }
+                        $upNew += $newThisU
+                    } catch {
+                        # Persistence failed: these rows are NOT in the archive. Do not
+                        # count them as new, do not mark ids as seen, and fail this UP's
+                        # check (snapshot ok=false with no last-dynamic fields).
+                        $persistOkU = $false
+                        $okU = $false
+                        $errU = 'archive append failed: ' + $_.Exception.Message
+                        $newThisU = 0
+                        $lastTsU = 0L; $lastAtU = $null; $lastTitleU = ''; $lastIdU = ''; $recentU = @()
+                    }
+                }
+            }
+
+            $snapU = [ordered]@{
+                schema = 'bili-up-dynamics/0.1'; mid = $midU; uname = [string]$tu.uname; is_special = [bool]$tu.isSpecial
+                checked_at = $checkedIso; ok = $okU; code = $codeU; message = $msgU
+                error = $(if ($okU) { $null } else { $errU })
+                pages_fetched = $pagesU; has_more = $hasMoreU; fetched_count = $uniq.Count
+                last_dynamic_at = $lastAtU; last_dynamic_ts = $(if ($lastTsU -gt 0) { $lastTsU } else { $null })
+                last_dynamic_title = $lastTitleU; last_dynamic_id = $lastIdU; recent_dynamics = @($recentU)
+            }
+            $snapSavedU = $true
+            try {
+                [void](Write-UpDynSnapshot -Dir $dirBy -Mid $midU -Json ($snapU | ConvertTo-Json -Depth 6) -Encoding $encU)
+            } catch {
+                $snapSavedU = $false
+                $persistOkU = $false
+                $okU = $false
+                $errU = $(if ($errU) { $errU + '; ' } else { '' }) + 'snapshot write failed: ' + $_.Exception.Message
+                Write-Log ('up-dynamics mid=' + $midU + ': ' + $errU) 'ERROR'
+            }
+            if ($apiOkU -and $okU -and $snapSavedU) { $upOk++ } else { $upErr++ }
+            if ($apiOkU) { $upApiOk++ }
+            Write-Log ('up-dynamics [' + $attemptedU + '/' + $targetsU.Count + '] mid=' + $midU + ' apiOk=' + $apiOkU + ' ok=' + ($okU -and $snapSavedU) + ' persisted=' + ($persistOkU -and $snapSavedU) + ' pages=' + $pagesU + ' items=' + $uniq.Count + ' last=' + [string]$lastAtU + ' new=' + $newThisU)
+            if (-not $okU) { Write-Log ('up-dynamics mid=' + $midU + ': ' + $errU) 'WARN' }
+
+            $isBlocked = (-not $okU) -and ($blockedCodes -contains $codeU)
+            if ($isBlocked) { $blockedRun++; $lastBlockCode = $codeU } else { $blockedRun = 0 }
+            if ($blockedRun -ge [Math]::Max(1, $UpDynAbortAfter)) { $aborted = $true; $abortReason = 'aborted after ' + $blockedRun + ' consecutive blocked responses (last code ' + $lastBlockCode + ')'; break }
+            if ($isBlocked -and $UpDynCoolSec -gt 0 -and $ui -lt ($targetsU.Count - 1)) { Write-Log ('up-dynamics: blocked code ' + $codeU + ' -> cooldown ' + $UpDynCoolSec + 's'); Start-Sleep -Seconds $UpDynCoolSec }
+        }
+        if ($aborted) {
+            $nowIsoA = [DateTimeOffset]::Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", [System.Globalization.CultureInfo]::InvariantCulture)
+            $abortFailA = 0
+            for ($uj = $attemptedU; $uj -lt $targetsU.Count; $uj++) {
+                $tj = $targetsU[$uj]; $mj = [string]$tj.mid
+                $snapA = [ordered]@{ schema = 'bili-up-dynamics/0.1'; mid = $mj; uname = [string]$tj.uname; is_special = [bool]$tj.isSpecial; checked_at = $nowIsoA; ok = $false; code = $lastBlockCode; message = ''; error = ('not attempted: ' + $abortReason); pages_fetched = 0; has_more = $false; fetched_count = 0; last_dynamic_at = $null; last_dynamic_ts = $null; last_dynamic_title = ''; last_dynamic_id = ''; recent_dynamics = @() }
+                $pa = Join-Path $dirBy ($mj + '.json'); $ta = Join-Path $dirBy ('.updyn-' + [guid]::NewGuid().ToString('N') + '.tmp')
+                $wroteA = $false
+                try {
+                    [System.IO.File]::WriteAllText($ta, ($snapA | ConvertTo-Json -Depth 6), $encU)
+                    if ([System.IO.File]::Exists($pa)) { [System.IO.File]::Replace($ta, $pa, [NullString]::Value) } else { [System.IO.File]::Move($ta, $pa) }
+                    $wroteA = $true
+                } catch {
+                    try { if (Test-Path -LiteralPath $ta) { Remove-Item -LiteralPath $ta -Force } } catch { }
+                    Write-Log ('up-dynamics mid=' + $mj + ': error snapshot write failed: ' + $_.Exception.Message) 'ERROR'
+                }
+                if (-not $wroteA) { $abortFailA++ }
+                $upErr++
+            }
+            Write-Log ('up-dynamics: ' + $abortReason + '; remaining ' + ($targetsU.Count - $attemptedU) + ' UP(s) counted as errors; error snapshots written=' + (($targetsU.Count - $attemptedU) - $abortFailA) + ' failed=' + $abortFailA) 'WARN'
+        }
+        Write-Log ('up-dynamics: targets=' + $targetsU.Count + ' attempted=' + $attemptedU + ' apiOk=' + $upApiOk + ' ok=' + $upOk + ' error=' + $upErr + ' newRows=' + $upNew + ' -> ' + $dirBy)
+        Stop-Browser -Port $Port -Proc $browser
+        if ($upErr -gt 0) { exit 4 }
         exit 0
     }
 
@@ -1789,8 +2386,8 @@ try {
         }
         if (-not $Force) {
             $before = $folders.Count
-            if ($FavIncremental) {
-                # incremental run: skip means never, daily and full both collect
+            if ($FavIncremental -or $FavRollPages -gt 0 -or $FavFreshPages -gt 0) {
+                # quick / rolling runs: skip means never, daily and full both collect
                 $folders = @($folders | Where-Object { [string]$_.level -ne 'skip' })
             } else {
                 # weekly full run: daily folders are incremental-only
@@ -1817,7 +2414,7 @@ try {
 
         if ($FavCheck) { $NoCover = $true }
         $w = if ($CoverWidth -gt 0) { $CoverWidth } elseif ($Cfg -and $Cfg.CoverWidth) { [int]$Cfg.CoverWidth } else { 320 }
-        $favRes = Invoke-FavCollect -Port $Port -Folders $folders -MaxPages $FavMaxPages -CoverWidth $w -WithCover (-not $NoCover) -Force:$Force
+        $favRes = Invoke-FavCollect -Port $Port -Folders $folders -MaxPages $FavMaxPages -CoverWidth $w -WithCover (-not $NoCover) -Force:$Force -FreshPages $FavFreshPages -RollPages $FavRollPages
         Stop-Browser -Port $Port -Proc $browser
         if ($Enrich) {
             $em = if ($EnrichMax -gt 0) { $EnrichMax } else { $EnrichBudget }

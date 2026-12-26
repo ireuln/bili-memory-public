@@ -4,6 +4,16 @@ backup-secret.json
 status.json
 run.lock
 settings-server.json
+automation-state.json
+kernel-state.json*
+kernel-state.lock
+kernel-results/
+bridge-runtime/
+status*.json
+status*.json.bak
+ups.txt
+ups2.txt
+.tmp/
 
 # 浏览器登录态：等价于账号凭据
 **/登录态/
@@ -52,3 +62,9 @@ tools/shots/
 # local DSH skill/workspace config, not part of the product
 .dsh/
 
+# build outputs / installers (rebuildable, not source)
+dist/
+dist-update/
+
+# local VM login screenshot (QR code / login page)
+docs/vm-login-qr.png

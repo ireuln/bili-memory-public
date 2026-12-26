@@ -1,7 +1,12 @@
 # 给 AI 的交接说明（权限 · 风险 · 改造地图）
 
+> **换会话接续入口（2026-12-26 更新）**：发布包内的接续入口是根 `llms.txt`、`docs\AI引导-观看动作-20261226.md` 与 `docs\自动化接口.md`（播放器联动、VM 实测记录只在源码仓库，发布包不带）。下文 2026-12-20 的历史交接（HANDOFF-20261220、内核重构、文件桥）同样只在源码仓库，发布包不带；旧文若与日期较新的专题文档冲突，以新文档为准。
+>
 > 这份文档面向"将要阅读或修改本仓库的 AI 助手"。人类也可以读，但重点是**边界**和**怎么改**。
 > 精简入口见根目录 `llms.txt`；字段语义见 `docs/数据契约.md`。
+> **2026-12-20 调度内核更新**：托盘 `Invoke-AutoTick` 已改走 `lib/kernel.ps1`，持久状态为 `kernel-state.json`、事件为 `kernel-events.jsonl`、worker 握手结果为 `kernel-results/<runId>.json`；`automation-state.json` 只在首次迁移时读取。只读诊断用 `tools/kernel-status.ps1`（`-Json` 可机读）。旧调度描述下方若冲突，以源码仓库的 `docs/内核重构-20261220.md` 为准（不在发布包）；UI 美术未改。09:00 起真实托盘已运行，内核补跑到 7 个已启用任务成功（见源码仓库 `docs/文件桥-20261220.md`，不在发布包），不再是“未启动真实采集/备份”的状态。
+>
+> **2026-12-20 自动化文件桥**：托盘现在按 `config.json.ArchiveBridge.Enabled=true` 守护 `tools/archive-bridge.ps1 -Watch`，把 Downloads 中已经落盘的 `bili-impression-full|inc-*.json` 自动交给 `tools\bridge\import-export.ps1` 去重导入并写 `bridge-runtime\bridge-state.json` 收据。扩展 0.3.0 已实现到点自动增量导出并经独立审查签收、最终构建已写 `projects\2026-11-24-bili-extension\release\bili-impression`；主 Chrome 须重新加载扩展才生效，升级后第一次手动导出建立每表游标基线，之后默认每小时自动增量（设置页可改/关闭）。完整说明见源码仓库的 `projects\2026-11-24-bili-extension\docs\自动增量导出-20261220.md` 与 `docs\文件桥-20261220.md`（均不在发布包）；桥告警上托盘 UI 仍是后续。测试可用 `-MutexName` 隔离生产实例；不要删除真实归档的 `bridge-runtime` 证据或手改月表。
 
 ---
 
@@ -11,7 +16,7 @@
 |---|---|---|
 | **浏览器 profile** `<DataRoot>/登录态/` | 起专用 Edge，页面内调接口 | 等价于账号登录态。**绝不读取 cookie 文件、绝不上传、绝不复制** |
 | **文件系统** `<DataRoot>/` | 写 jsonl / md / 封面 / 日志 | 只写配置里 `DataRoot` 之下的路径；`BackupTargets` 之外不碰 |
-| **计划任务** | 注册 3–4 个 `DSH-Bili*` 任务 | 只在用户显式运行 `register-task.ps1` 时创建；`-Unregister` 可全删 |
+| **计划任务** | OS 采集任务已停用；调度在托盘进程内（`tray.ps1` 的 `Invoke-AutoTick`） | `register-task.ps1` 默认只 `Disable-ScheduledTask`（不删）；`-LegacyScheduledTasks` 可退回旧模式；托盘关掉即不跑，下次启动补跑 |
 | **网络** | `api.bilibili.com`、`api.live.bilibili.com`、`i0.hdslb.com` | 只访问 B 站自己的接口与图床；无第三方上报、无遥测 |
 | **进程** | 启动/关闭 msedge | 只关**自己启动的**；发现别人占用时 `exit 8` 让路，绝不代杀 |
 | **私信** `<DataRoot>/<Dms>/` | 采集会话与消息（默认关闭） | 只存本地；**不进备份包、不进分享载荷**；`drafts.ps1` 默认不读正文 |
@@ -47,7 +52,8 @@
 | 新增备份目标 | `config.json` 的 `BackupTargets` | 同卷会自动硬链接 |
 | 改报告内容 | `report.ps1` + `config.json` 的 `Report.Labels` | 文案全部走配置 |
 | 改托盘菜单 | `tray.ps1` + `config.json` 的 `Tray` | 图标颜色由 `status.json` 决定 |
-| 改调度时间 | `register-task.ps1` 的 `$Tasks` 数组 | 全部经由 `run-task.ps1`，别绕过锁 |
+| 改调度时间 | `config.json` 的 `Schedule`（HH:mm）；托盘 `Invoke-AutoTick` 读它 | 全部经由 `run-task.ps1`，别绕过锁；改完重启托盘生效 |
+| 改首次流程 / 安装器 | `src\Launcher.cs`（向导）+ `inno\B印象.iss` + `build-installer.ps1` | 安装器跑 `build-installer.ps1`；验证跑 `tools\first-run-e2e.ps1`（会临时改 `B-Tray`，必须传 `-TaskBackup` 指向备份的任务 XML） |
 | 加新字段 | 采集处加字段 + `docs/数据契约.md` 补一行 + 若破坏兼容则升 `schema` | 只增不改语义 |
 
 ### 三个必须知道的实现细节

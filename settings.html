@@ -98,6 +98,7 @@
   .badge { font-size: 11px; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
   .badge.ready, .badge.running { color: var(--ok); border-color: currentColor; }
   .badge.disabled, .badge.missing { color: var(--bad); border-color: currentColor; }
+  .badge.tray { color: var(--ok); border-color: currentColor; }
 
   .btn { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel2);
          color: var(--fg); border-radius: 6px; padding: 6px 13px; font-size: 12.5px; }
@@ -215,7 +216,7 @@
     <input class="search" id="q" placeholder="Search settings..." autocomplete="off">
     <span class="dot" id="health" title="服务状态"></span>
   </header>
-  <nav id="nav"><div class="navfoot">改动即时保存<br>计划任务在「定时任务」里应用</div></nav>
+  <nav id="nav"><div class="navfoot">改动即时保存<br>调度在「定时任务」里应用</div></nav>
   <main id="main"></main>
 </div>
 <div id="toast"></div>
@@ -242,6 +243,13 @@ const I18N_EN = {
 "已保存": "Saved",
 "已停用": "Disabled",
 "已删除": "Removed",
+"失效收藏": "Invalid favorites",
+"收藏夹设置": "Favorite folder settings",
+"收藏夹概览": "Favorite folder overview",
+"扩展设置": "Extension settings",
+"打开扩展设置": "Open extension settings",
+"查看失效收藏": "View invalid favorites",
+"UP 活跃榜": "UP activity ranking",
 "已启用": "Enabled",
 "已复制": "Copied",
 "收藏夹": "Favorites",
@@ -298,7 +306,7 @@ const I18N_EN = {
 "重排失败：": "Reorder failed: ",
 "保存备份目标": "Save backup targets",
 "失效时间范围": "Invalid time range",
-"应用计划任务": "Apply scheduled tasks",
+"应用定时设置": "Save schedule settings",
 "每周加密备份": "Weekly encrypted backup",
 "每周日几点跑": "Sunday run time",
 "热度最多保留": "Heat snapshot retention",
@@ -354,17 +362,17 @@ const I18N_EN = {
 "每周日全量核对 22 个收藏夹与失效状态，约 20 分钟": "Sundays: full check of 22 folders and invalid status, about 20 minutes",
 "决定每次采集抓哪些数据、抓多深。改动即时保存，下一次采集生效。": "Decide what each scan collects and how deep. Changes save instantly and apply to the next scan.",
 "每轮最多补多少条视频详情；0 = 关闭。补全越深，接口压力越大": "Max video details per run; 0 = off. Deeper enrichment means more API pressure.",
-"「定时与自动」改执行时间与备份开关，点「应用计划任务」写入系统。": "Set run times and backup switches under Schedule & automation, then click Apply scheduled tasks.",
+"「定时与自动」改执行时间与备份开关，点「应用定时设置」保存。": "Set run times and backup switches under Schedule & automation, then click Save schedule settings.",
 "低频设置。界面语言与日志级别；采集顺序已改由「收藏夹」页拖动决定。": "Low-frequency settings: UI language and log level. Folder order is set by dragging on the Favorites page.",
 "每天增量采集；接口最多回溯约 1200 条，断更超过这个窗口就永久少一天": "Daily incremental scan; the API only goes back about 1200 items, so a longer gap loses a day for good",
 "约 1.4 万条收藏，含 invalid / invalid_since": "About 14k favorites, with invalid / invalid_since flags",
-"「概览」看增量与任务状态；「已删除」看失效；「收藏夹」调每个夹的采集级别。": "Use Overview for increments and task status, Removed for invalid items, and Favorites to tune each folder's scan level.",
+"「概览」看增量与任务状态；「失效收藏」看失效条目；「收藏夹设置」调每个夹的采集级别。": "Use Overview for increments and task status, Removed for invalid items, and Favorites to tune each folder's scan level.",
 "常驻进程盯指定视频的新评论与消失评论；只记录“曾经公开、后来消失”的评论。": "A resident process watches new and disappearing comments; it only records comments that were once public and later vanished.",
 "「分享与备份」填备份目标，托盘点一次「立即生成加密备份」，确认包能解开再依赖它。": "Fill backup targets under Share & backup, then click Build an encrypted backup in the tray; make sure the archive opens before relying on it.",
 "托盘菜单里先登录一次。登录态存在「登录态」目录，等于账号本身，不要拷贝、不要上传。": "Sign in once from the tray menu. The session lives in the login-state folder and equals your account: do not copy or upload it.",
 "收集过、后来在 B 站上消失的视频。动态与文章暂未做失效检测，这里只覆盖收藏视频。": "Videos you collected that later disappeared from Bilibili. Feed posts and articles have no reliable invalid signal, so only favorited videos are covered.",
 "0 = 关闭。15 分钟及以上较稳；5–14 分钟会显著增加风控风险，每天最多跑 288 次": "0 = off. 15 minutes or more is safe; 5–14 minutes increases risk-control exposure and can run up to 288 times a day",
-"Windows 计划任务状态、执行时间与备份开关。改动先存到配置，点「应用计划任务」才写进系统。": "Windows scheduled-task status, run times, and backup switches. Changes go to config first; click Apply scheduled tasks to write them into Windows.",
+"调度状态、执行时间与备份开关。改动先存到配置，点「应用定时设置」才生效。": "Schedule status, run times, and backup switches. Changes go to config first; click Save schedule settings to apply them.",
 "我的收藏里已失效的条目有多少？按收藏夹分组，列出失效最多的 5 个夹，并给出“值得补档”的名单。": "How many of my favorites are invalid? Group by folder, list the 5 folders with the most invalid items, and name the ones worth re-archiving.",
 "用我的观看记录算：工作日晚间 vs 周末的分区分布、平均完成度、弃看最多的分区。不要编，缺数据就说缺。": "Using my watch history, compute category distribution on weekday evenings vs weekends, average completion, and the categories I abandon most. Do not make things up; say when data is missing.",
 "「采集范围」打开观看记录与收藏 → 托盘「立即采集观看记录」；收藏全量约 20 分钟，可先只跑每日增量。": "Under Collection scope, enable watch history and favorites, then click Collect watch history now in the tray. A full favorites scan takes about 20 minutes; start with the daily increment.",
@@ -386,7 +394,7 @@ const I18N_EN = {
 "这个时间段内没有失效记录（或还没跑过收藏采集）。": "No invalid records in this period (or no favorites scan has run yet).",
 "改动即时保存；采集类改动在下一轮采集生效。": "Changes save instantly; collection changes apply to the next scan.",
 "有改动未应用": "unapplied changes",
-"改动即时保存<br>计划任务在「定时任务」里应用": "Changes save instantly<br>Apply scheduled tasks under \"Schedule & automation\"",
+"改动即时保存<br>调度在「定时任务」里应用": "Changes save instantly<br>Save the schedule under \"Schedule & automation\"",
 "还没有收藏夹数据——先跑一次收藏采集。": "No favorites data yet. Run a favorites scan first.",
 "无法读取：": "Cannot read: ",
 "日期": "Date", "尝试": "Attempts", "成功": "Succeeded", "失败": "Failed", "新增": "Added",
@@ -409,12 +417,12 @@ const I18N_EN = {
 "今天新增": "Added today", "近 7 天新增": "Added in the last 7 days",
 "已启用的任务": "Enabled tasks", "失效追踪": "Invalid tracking", "查看已删除": "View removed",
 "最近 7 天增量": "Increments in the last 7 days", "任务状态": "Task status",
-"收集过、后来在 B 站上消失的视频。按失效时间倒序；只覆盖收藏视频——动态与文章没有可靠的失效信号，暂不追踪。时间未知的旧条目只在「全部」里显示。": "Videos you collected that later disappeared from Bilibili, newest first. Only favorited videos are covered — feed posts and articles have no reliable invalid signal, so they are not tracked. Items with an unknown time only appear under All.",
+"收集过、后来在 B 站上消失的视频。按最近发现时间倒序；只覆盖收藏视频——动态与文章没有可靠的失效信号，暂不追踪。「发现于」是首次被采集标记失效的时间，不等于实际消失时间；「约失效」仅在距上次正常看到不超过 48 小时时给出。这里是托盘总表口径（比扩展库全）。": "Videos you collected that later disappeared from Bilibili, newest discovery first. Only favorited videos are covered — feed posts and articles have no reliable invalid signal, so they are not tracked. 'Found' is when the collector first marked the item invalid, not the actual disappearance time; 'Invalid since' is only given when the last healthy sighting was within 48 hours. This is the tray master table (more complete than the extension database).",
 "「完全不采集」的夹在每日增量和每周全量里都会跳过；「只每日增量」的夹不进每周全量。": "Folders set to Skip are ignored by both the daily and weekly scans; Daily-only folders are skipped by the weekly full scan.",
 "还没有监控中的视频。只记录“曾经公开、后来从可见列表消失”的评论；ShadowBan / 未过审的从未公开，抓不到。弹幕监控已评估为不必要，不做。": "No videos under watch yet. Only comments that were once public and later disappeared from the visible list are recorded; shadow-banned or unreviewed comments were never public and cannot be caught. Danmaku watching was evaluated as unnecessary and is not implemented.",
 "只展示整体统计；单条评论内容不在此展开（原始记录在本地 events.jsonl）。消失 ≠ 一定是被删（也可能是隐藏/折叠）。": "Only aggregate stats are shown; individual comment bodies are not expanded here (raw records live in the local events.jsonl). Vanishing does not always mean deletion — it can also be hiding or folding.",
 "分享卡片只生成文件、不发布；备份与高清封面都在本机完成。生成后到产物目录取图。": "Share cards only generate files and are never published; backups and HD covers stay local. Open the artifacts folder to grab the image afterwards.",
-"备份是独立计划任务；开关在「定时与自动」里。手工生成：托盘菜单「立即生成加密备份」。": "Backup is a separate scheduled task; the switch lives under Schedule & automation. To build one manually, use Build an encrypted backup in the tray menu.",
+"备份是独立定时任务；开关在「定时与自动」里。手工生成：托盘菜单「立即生成加密备份」。": "Backup is a separate scheduled job; the switch lives under Schedule & automation. To build one manually, use Build an encrypted backup in the tray menu.",
 "主目标": "Primary target", "镜像目标": "Mirror target",
 "归档备份的主落地目录（本机磁盘）": "Primary destination for the archive backup (local disk)",
 "第二个落地目录（移动盘 / 网盘同步目录）；留空表示不用镜像": "Second destination (removable disk / synced cloud folder); leave empty to disable mirroring",
@@ -443,17 +451,31 @@ const I18N_EN = {
 "而不是互相覆盖：全量不会删掉增量收到的条目，增量也不会覆盖全量的核对结果。": " instead of overwriting: the full scan never drops items the daily run collected, and the daily run never overwrites the full scan's checks.",
 "采集状态一眼看完；详细数据在「增量历史」。": "Collection status at a glance; detailed data lives under increments.",
 "任务状态、执行时间、备份开关与目标。手工生成备份见「分享与备份」。": "Task status, run times, backup switches and targets. To build a backup manually, see Share & backup.",
-"来自 Windows 计划任务。开关在「采集范围」，时间与本页开关保存后才写进系统。": "Comes from Windows scheduled tasks. Switches live under Collection scope; run times and switches on this page are written into Windows only after you save.",
-"失效时间是两次采集之间推断出来的——B 站不提供真实时间；旧数据一律标为未知，不计入时间范围。": "Invalid times are inferred between two scans — Bilibili does not provide a real timestamp. Old records are marked unknown and left out of the range.",
+"来自托盘调度（OS 采集任务已停用）。开关在「采集范围」，时间与本页开关保存后生效。": "Comes from the tray scheduler (OS tasks are disabled). Switches live under Collection scope; run times and switches on this page take effect after you save.",
+"失效时间是两次采集之间推断的：只有距上次正常看到不超过 48 小时才标「约失效」；否则只知「发现于」本次采集，实际消失时间未知。时间范围按记录时间筛选。": "Invalid times are inferred between scans: 'Invalid since' is shown only when the last healthy sighting was within 48 hours; otherwise only the discovery scan time is known and the actual removal time is unknown. Time ranges filter by the recorded time.",
 "每日增量（每天）：每个收藏夹从头往下翻，遇到总表里已存在的条目就停——只收当天新加入的收藏，几十秒跑完。": "Daily increment (every day): pages through each folder from the top and stops at the first item already in the master list — only newly added favorites are collected, in seconds.",
 "每周全量（周日）：翻完所有页，逐条核对失效状态、封面与统计，约 20 分钟。": "Weekly full scan (Sunday): pages through everything and re-checks invalid status, covers, and stats for each item, about 20 minutes.",
 "两者写同一份「收藏总表」，合并而不是互相覆盖：全量不会删掉增量收到的条目，增量也不会覆盖全量的核对结果。": "Both write the same favorites master file: they merge instead of overwriting. The full scan never drops items the daily run collected, and the daily run never overwrites the full scan's checks.",
 "代价：旧条目失效、改名、换封面，只有每周全量会重新发现；只靠每日增量的话，夹深处的旧条目不会被复查。": "Downside: invalid items, renames, and cover changes are only rediscovered by the weekly full scan; with daily increments alone, deep old items are never rechecked.",
 "天": "days", "条/轮": "items/run", "分钟": "min", "行": "rows",
 "文案": "post", "上次": "Last", "下次": "Next",
-"失效 ·": "Invalid · ", "（已知）": " (known)",
+"发现失效 · ": "Invalid found · ",
 "约失效": "Invalid since ", "发现于": "Found ", "时间未知": "time unknown",
-"条": "items", "内": "in "
+"按发现时间（新→旧）": "Newest discovered first",
+"条": "items", "内": "in ",
+"只读阅读": "Read-only insights",
+"收藏夹体检": "Favorite folder checkup",
+"最近一周话题": "Topics this week",
+"UP 主观看画像": "UP watching profile",
+"追合集体检": "Collected season checkup",
+"特别关注席位": "Special-follow seats",
+"延时回看报告": "Delayed revisit reports",
+"重新生成": "Regenerate",
+"摘要": "Summary",
+"直接调用只读预设并展示摘要；不写入归档、不修改配置，也不调用外部模型。": "Runs read-only presets and shows a summary; writes nothing, changes no settings, and calls no external model.",
+"正在生成只读结果…（部分预设需要数秒到二十秒）": "Generating read-only results… (some presets take a few to about twenty seconds)",
+"选一个预设开始。结果只在页面中展示，不会写入归档。": "Pick a preset to start. Results are shown on this page only and nothing is written to the archive.",
+"生成失败：": "Failed: "
 };
 let LANG = 'zh-CN';
 function T(zh) {
@@ -505,7 +527,7 @@ const main = document.getElementById('main');
 const nav = document.getElementById('nav');
 const q = document.getElementById('q');
 
-const S = { schema: null, config: null, tasks: null, history: null, deleted: null, deletedTotal: 0, deletedUnknown: 0, deletedRange: '30d', folders: null, folderOrderReady: false, section: 'overview', query: '', pending: new Set() };
+const S = { schema: null, config: null, tasks: null, history: null, deleted: null, deletedTotal: 0, deletedUnknown: 0, deletedRange: '30d', deletedQuery: '', deletedFolder: '', deletedSort: 'invalid', deletedPage: 0, folders: null, folderOrderReady: false, section: 'overview', query: '', pending: new Set(), insight: { active: '', loading: false, data: null, error: '', byId: {} } };
 
 const RANGES = [
   { key: '7d', label: '7 天' },
@@ -544,6 +566,7 @@ async function loadDeleted(range) {
 }
 async function setRange(r) {
   S.deletedRange = r;
+  S.deletedPage = 0;
   await loadDeleted(r);
   if (S.section === 'overview' || S.section === 'deleted') renderSection();
 }
@@ -587,11 +610,11 @@ function renderNav() {
   const sections = S.schema.sections || [];
   nav.innerHTML = sections.map(s =>
     `<button data-sec="${esc(s.id)}" class="${s.id === S.section ? 'on' : ''}"><span class="ic">${esc(icon(s.id))}</span>${esc(PT(s, 'title'))}</button>`
-  ).join('') + '<div class="navfoot">' + T('改动即时保存<br>计划任务在「定时任务」里应用') + '</div>';
+  ).join('') + `<button data-sec="insights" class="${S.section === 'insights' ? 'on' : ''}"><span class="ic">◐</span>${esc(T('只读阅读'))}</button>` + '<div class="navfoot">' + T('改动即时保存<br>调度在「定时任务」里应用') + '</div>';
   nav.querySelectorAll('button[data-sec]').forEach(b => b.onclick = () => go(b.dataset.sec));
 }
 function icon(id) {
-  return { overview: '◧', collect: '◫', folders: '☷', tasks: '◷', deleted: '◌', watch: '◉', ups: '◎', share: '◈', advanced: '⚙', help: '?' }[id] || '·';
+  return { overview: '◧', collect: '◫', folders: '☷', tasks: '◷', deleted: '◌', extension: '⇄', tools: '⚒', watch: '◉', ups: '◎', share: '◈', advanced: '⚙', help: '?' }[id] || '·';
 }
 function go(id) {
   S.section = id;
@@ -716,7 +739,7 @@ function taskLabel(t) {
 }
 function taskState(t) {
   if (!t.installed) return '未注册';
-  const m = { Ready: '就绪', Running: '运行中', Disabled: '已停用', Queued: '排队中', Unknown: '未知' };
+  const m = { Ready: '就绪', Running: '运行中', Disabled: '已停用', Queued: '排队中', Unknown: '未知', tray: '托盘调度' };
   return m[t.state] || t.state;
 }
 async function renderWatch() {
@@ -1085,7 +1108,7 @@ async function renderShare() {
 
     <section class="grp"><h3>备份</h3>
       ${backupTargetsBlock(targets)}
-      <div class="empty">备份是独立计划任务；开关在「定时与自动」里。手工生成：托盘菜单「立即生成加密备份」。</div>
+      <div class="empty">备份是独立定时任务；开关在「定时与自动」里。手工生成：托盘菜单「立即生成加密备份」。</div>
     </section>
 
     <section class="grp"><h3>高清封面</h3>
@@ -1130,8 +1153,8 @@ function renderHelp() {
   const steps = [
     [T('1. 登录'), T('托盘菜单里先登录一次。登录态存在「登录态」目录，等于账号本身，不要拷贝、不要上传。')],
     [T('2. 跑首轮'), T('「采集范围」打开观看记录与收藏 → 托盘「立即采集观看记录」；收藏全量约 20 分钟，可先只跑每日增量。')],
-    [T('3. 看数据'), T('「概览」看增量与任务状态；「已删除」看失效；「收藏夹」调每个夹的采集级别。')],
-    [T('4. 设计划'), T('「定时与自动」改执行时间与备份开关，点「应用计划任务」写入系统。')],
+    [T('3. 看数据'), T('「概览」看增量与任务状态；「失效收藏」看失效条目；「收藏夹设置」调每个夹的采集级别。')],
+    [T('4. 设计划'), T('「定时与自动」改执行时间与备份开关，点「应用定时设置」保存。')],
     [T('5. 备份'), T('「分享与备份」填备份目标，托盘点一次「立即生成加密备份」，确认包能解开再依赖它。')]
   ];
   const srow = steps.map(s => `<div class="helpp"><div class="phead"><b>${esc(s[0])}</b></div><pre>${esc(s[1])}</pre></div>`).join('');
@@ -1168,7 +1191,7 @@ function renderHelp() {
       <li>只读、匿名、低频：查 UP 主的最新投稿，不登录、不写评论。</li>
       <li>标题命中任一前缀才算「要追的更新」；前缀留空 = 所有新投稿都算。</li>
       <li>「检查更新」一次跑全部启用的 UP；失败会标红，悬停看原因。</li>
-      <li>定时检测在「定时与自动」里改时间，点「应用计划任务」才生效。</li>
+      <li>定时检测在「定时与自动」里改时间，点「应用定时设置」才生效。</li>
     </ul></section>`;
   main.innerHTML = `<div class="sec on">
     <div class="sechead">帮助</div>
@@ -1196,8 +1219,178 @@ function renderHelp() {
   });
 }
 
+async function openExtensionPage(target) {
+  try {
+    const r = await api('/api/open-extension', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target }) });
+    if (r && r.ok) toast('已交给浏览器打开扩展页面', true);
+    else toast('打不开扩展页面：' + (r && r.error ? r.error : '未知原因'), false);
+  } catch (e) { toast('打不开扩展页面：' + (e && e.message ? e.message : e), false); }
+}
+function copyTextBlock(text, okMsg) {
+  const fb = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast(okMsg, true);
+    } catch (e) { toast('复制失败', false); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast(okMsg, true)).catch(fb);
+  else fb();
+}
+function renderExtension() {
+  const extBase = 'chrome-extension://mmmmlaojoakhcpcndgkmeafpeklpcefp/';
+  main.innerHTML = `<div class="sec on">
+    <div class="sechead">扩展设置</div>
+    <div class="secedesc">浏览器扩展与本托盘共用一套功能名；这里不改托盘配置，只负责把扩展的设置与活动档案接过来。</div>
+    <section class="grp"><h3>打开扩展页面</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <button class="btn" type="button" onclick="openExtensionPage('options')">打开扩展设置</button>
+        <button class="btn" type="button" onclick="openExtensionPage('retention')">保留与清理</button>
+        <button class="btn" type="button" onclick="openExtensionPage('export')">导出与备份</button>
+        <button class="btn" type="button" onclick="openExtensionPage('import')">导入</button>
+        <button class="btn" type="button" onclick="openExtensionPage('logs')">诊断日志</button>
+        <button class="btn" type="button" onclick="openExtensionPage('activity')">UP 活跃榜</button>
+        <button class="btn" type="button" onclick="openExtensionPage('tray')">托盘设置对照</button>
+        <button class="btn" type="button" onclick="openExtensionPage('archive')">活动档案</button>
+        <button class="btn" type="button" onclick="openExtensionPage('invalid')">失效收藏（扩展库）</button>
+      </div>
+      <div class="secedesc">按钮由本机 Chrome/Edge 打开固定扩展 ID 的页面；需要该浏览器已加载 B印象扩展，否则会显示找不到页面或扩展。</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn" type="button" onclick="copyTextBlock('${extBase}options.html#overview','已复制扩展设置地址')">复制扩展设置地址</button>
+        <button class="btn" type="button" onclick="copyTextBlock('${extBase}archive.html#invalid','已复制扩展失效收藏地址')">复制扩展失效收藏地址</button>
+        <button class="btn" type="button" onclick="copyTextBlock('mmmmlaojoakhcpcndgkmeafpeklpcefp','已复制扩展 ID')">复制扩展 ID</button>
+      </div>
+    </section>
+    <section class="grp"><h3>功能名统一口径（同一功能名 = 同一含义）</h3>
+      <table><thead><tr><th>功能名</th><th>归属</th><th>说明</th></tr></thead><tbody>
+        <tr><td>失效收藏</td><td>托盘 · 总表口径</td><td>全量收藏总表里确认失效的条目；可一键复制 BV / 导出 CSV（原「已删除」）。扩展的失效收藏以扩展库为准，失效标记来自托盘导入。</td></tr>
+        <tr><td>收藏夹设置</td><td>托盘</td><td>每个收藏夹采不采、每日增量或全量、拖动顺序。原「收藏夹」。</td></tr>
+        <tr><td>收藏夹概览</td><td>扩展档案</td><td>按收藏夹汇总当前收藏条数、其中失效数、最近收藏时间（只读视图）。</td></tr>
+        <tr><td>当前收藏</td><td>扩展档案</td><td>收藏变动流水按 bvid 取最新事件后的当前态。</td></tr>
+        <tr><td>采集范围 / 定时与自动</td><td>托盘</td><td>采集哪些数据与托盘采集、备份任务的调度时间。</td></tr>
+        <tr><td>保留与清理 / 导出与备份 / 导入 / 诊断日志 / UP 活跃榜</td><td>扩展设置</td><td>扩展本地库的保留与分诊清理、导出与自动导出、导入旧数据/失效档案、运行日志、按本地动态统计的 UP 活跃榜。</td></tr>
+        <tr><td>同步历史 / 同步收藏 / 同步关注 / 同步动态</td><td>扩展档案 · 数据操作</td><td>手动触发扩展侧一轮同步（受 B站 风控冷却限制）。</td></tr>
+        <tr><td>UP 追踪</td><td>托盘</td><td>追更名单与「检查更新」（会请求 B站）；与扩展的 UP 活跃榜不是同一功能。</td></tr>
+        <tr><td>悬浮卡 / 评论监控 / 分享与备份 / 高级 / 帮助</td><td>托盘</td><td>托盘侧独有模块。</td></tr>
+      </tbody></table>
+    </section>
+  </div>`;
+}
+
+let TRAY_TOOL_BUSY = '';
+const TRAY_TOOL_NAMES = { doctor: '系统体检', report: '离线报告', 'export-invalid': '导出失效档案' };
+async function runTrayTool(name) {
+  if (TRAY_TOOL_BUSY) { toast('已有工具在运行，请稍候', false); return; }
+  TRAY_TOOL_BUSY = name;
+  const out = document.getElementById('toolout');
+  const hint = document.getElementById('toolhint');
+  document.querySelectorAll('[data-tool-btn]').forEach(b => { b.disabled = true; });
+  if (hint) hint.style.display = 'none';
+  if (out) { out.style.display = 'block'; out.textContent = '正在运行' + (TRAY_TOOL_NAMES[name] || name) + ' …（最多约 5 分钟）'; }
+  try {
+    const r = await api('/api/tool', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+    if (out) out.textContent = (r && r.output ? r.output : '(无输出)') + '\n\n— exit ' + (r && typeof r.exitCode === 'number' ? r.exitCode : '?') + ' —';
+    if (r && r.ok) toast('完成（exit 0）', true); else toast('运行结束但退出码不是 0，请查看下方输出', false);
+  } catch (e) {
+    if (out) out.textContent = '运行失败：' + (e && e.message ? e.message : e);
+    toast('运行失败', false);
+  } finally {
+    TRAY_TOOL_BUSY = '';
+    document.querySelectorAll('[data-tool-btn]').forEach(b => { b.disabled = false; });
+  }
+}
+function renderTools() {
+  main.innerHTML = `<div class="sec on">
+    <div class="sechead">诊断与报告</div>
+    <div class="secedesc">把托盘已有的本地工具放到界面上。三个工具都是本地只读或只写报告/导出文件，不改采集数据与配置；输出直接显示在下方。</div>
+    <section class="grp"><h3>一键工具</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <button class="btn" type="button" data-tool-btn onclick="runTrayTool('doctor')">系统体检（doctor）</button>
+        <button class="btn" type="button" data-tool-btn onclick="runTrayTool('report')">生成离线报告（Top 25）</button>
+        <button class="btn" type="button" data-tool-btn onclick="runTrayTool('export-invalid')">导出失效档案（给扩展）</button>
+        <button class="btn" type="button" onclick="openExtensionPage('import')">打开扩展的导入页</button>
+      </div>
+      <div class="secedesc"><b>系统体检</b>检查数据目录、配置与任务，只输出文本。<b>离线报告</b>在数据目录的报告目录生成一份 Markdown（含活跃 UP/历史/收藏摘要），文件名带时间。<b>导出失效档案</b>在数据目录的导出目录写出 <code>收藏失效-时间.json</code>；写完点「打开扩展的导入页」，在浏览器里选择该文件导入（此按钮需要 Chrome/Edge 已加载 B印象扩展）。命令最长约 5 分钟（体检较慢），运行期间本页按钮暂时禁用。</div>
+    </section>
+    <section class="grp"><h3>输出</h3>
+      <pre id="toolout" style="display:none;white-space:pre-wrap;word-break:break-word;max-height:520px;overflow:auto;background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;line-height:1.55;margin:0"></pre>
+      <div id="toolhint" class="secedesc">还没有运行任何工具。点上面的按钮开始。</div>
+    </section>
+  </div>`;
+}
+
+/* ---------- read-only insights (preset.ps1 via /api/preset) ---------- */
+const INSIGHT_PRESETS = [
+  { id: 'fav-folder-audit', label: '收藏夹体检', hint: '每个收藏夹的条数、失效、休眠与清理候选' },
+  { id: 'weekly-topics', label: '最近一周话题', hint: '近 7 天观看的分区与标题关键词聚类' },
+  { id: 'up-profile', label: 'UP 主观看画像', hint: '观看投入、关注与取关候选' },
+  { id: 'collection-audit', label: '追合集体检', hint: '收藏的合集是否失效、多久没更新、是否需要补明细' },
+  { id: 'special-follow-seat', label: '特别关注席位', hint: '特别关注席位最近的动态活跃度与空缺席位' },
+  { id: 'delayed-revisit', label: '延时回看报告', hint: '已标记视频的评论与热度对比（到期生成后阅读）' }
+];
+function insightText(v) {
+  if (v == null) return '—';
+  if (Array.isArray(v)) return v.length ? v.map(x => (x && typeof x === 'object') ? JSON.stringify(x) : String(x)).join('、') : '无';
+  if (typeof v === 'object') return JSON.stringify(v);
+  if (v === true) return '是';
+  if (v === false) return '否';
+  return String(v);
+}
+function insightBlock(data) {
+  const sum = (data.summary && typeof data.summary === 'object') ? data.summary : {};
+  const rows = Object.keys(sum).map(k => `<tr><td class="mono" style="white-space:nowrap">${esc(k)}</td><td style="word-break:break-word">${esc(insightText(sum[k]))}</td></tr>`).join('');
+  const sumHtml = rows ? `<section class="grp"><h3>摘要</h3><table><tbody>${rows}</tbody></table></section>` : '';
+  const warns = Array.isArray(data.warnings) ? data.warnings : [];
+  const warnHtml = warns.length ? `<section class="grp"><h3>提示（${warns.length}）</h3><ul style="margin:0;padding-left:18px;line-height:1.7">${warns.map(w => `<li>${esc(insightText(w))}</li>`).join('')}</ul></section>` : '';
+  const items = Array.isArray(data.items) ? data.items : [];
+  let itemsHtml = '';
+  if (items.length) {
+    const first = items[0] && typeof items[0] === 'object' ? items[0] : {};
+    const cols = Object.keys(first).filter(k => first[k] == null || typeof first[k] !== 'object').slice(0, 9);
+    const max = 25;
+    const head = cols.map(c => `<th>${esc(c)}</th>`).join('');
+    const body = items.slice(0, max).map(it => `<tr>${cols.map(c => `<td style="max-width:260px;overflow-wrap:anywhere">${esc(insightText(it[c]))}</td>`).join('')}</tr>`).join('');
+    itemsHtml = `<section class="grp"><h3>条目（显示前 ${Math.min(max, items.length)} 条 / 共 ${items.length} 条）</h3><div style="overflow:auto"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></section>`;
+  }
+  const meta = [data.schema, data.generatedAt || data.generated_at, data.preset ? ('preset: ' + data.preset) : ''].filter(Boolean).join(' · ');
+  return `${sumHtml}${warnHtml}${itemsHtml}<div class="secedesc" style="margin-top:8px">${esc(meta)}</div>`;
+}
+async function loadInsight(id, force) {
+  const I = S.insight;
+  if (!I || I.loading) return;
+  I.active = id; I.error = '';
+  if (!force && I.byId[id]) { I.data = I.byId[id]; renderInsights(); return; }
+  I.data = null; I.loading = true;
+  renderInsights();
+  try {
+    const r = await api('/api/preset?id=' + encodeURIComponent(id));
+    if (!r.ok) throw new Error((r.output ? String(r.output).slice(-400) : ('exit ' + r.exitCode)));
+    let data = null;
+    try { data = JSON.parse(r.output); } catch (e) { throw new Error('返回的不是有效 JSON'); }
+    if (!data || typeof data !== 'object') throw new Error('返回为空');
+    I.byId[id] = data; I.data = data;
+  } catch (e) {
+    I.error = (e && e.message) ? e.message : String(e);
+  }
+  I.loading = false;
+  if (S.section === 'insights') renderInsights();
+}
+function renderInsights() {
+  const I = S.insight;
+  const btns = INSIGHT_PRESETS.map(p => `<button class="btn${p.id === I.active ? ' on' : ''}" type="button" onclick="loadInsight('${p.id}')"${I.loading ? ' disabled' : ''} style="text-align:left">${esc(T(p.label))}</button>`).join('');
+  const active = INSIGHT_PRESETS.find(p => p.id === I.active);
+  let body = '';
+  if (I.loading) body = '<div class="empty">正在生成只读结果…（部分预设需要数秒到二十秒）</div>';
+  else if (I.error) body = '<div class="empty" style="color:var(--bad)">生成失败：' + esc(I.error) + '</div>';
+  else if (I.data) body = insightBlock(I.data);
+  else body = '<div class="empty">选一个预设开始。结果只在页面中展示，不会写入归档。</div>';
+  const head = active ? `<div class="row" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><b>${esc(T(active.label))}</b> <span class="secedesc">${esc(T(active.hint))}</span></div><button class="btn" type="button" onclick="loadInsight('${active.id}', true)"${I.loading ? ' disabled' : ''}>${T('重新生成')}</button></div>` : '';
+  main.innerHTML = `<div class="sec on"><div class="sechead">${esc(T('只读阅读'))}</div><div class="secedesc">${esc(T('直接调用只读预设并展示摘要；不写入归档、不修改配置，也不调用外部模型。'))}</div><section class="grp"><div style="display:flex;gap:8px;flex-wrap:wrap">${btns}</div></section>${head ? '<section class="grp">' + head + '</section>' : ''}${body}</div>`;
+}
+
 function renderSection() {
   if (!S.schema) return;
+  if (S.section === 'insights') { renderInsights(); return; }
   if (S.section === 'overview') { renderOverview(); return; }
   if (S.section === 'tasks') { renderTasks(); return; }
   if (S.section === 'deleted') { renderDeleted(); return; }
@@ -1205,6 +1398,8 @@ function renderSection() {
   if (S.section === 'watch') { renderWatch(); return; }
   if (S.section === 'ups') { renderUps(); return; }
   if (S.section === 'share') { renderShare(); return; }
+  if (S.section === 'extension') { renderExtension(); return; }
+  if (S.section === 'tools') { renderTools(); return; }
   if (S.section === 'help') { renderHelp(); return; }
   const sec = (S.schema.sections || []).find(s => s.id === S.section);
   if (!sec) return;
@@ -1231,13 +1426,13 @@ async function renderOverview() {
   const kpis = `<div class="kpi">
     <div class="k"><div class="v mono">${today.added}</div><div class="t">今天新增</div></div>
     <div class="k"><div class="v mono">${week.added}</div><div class="t">近 7 天新增</div></div>
-    <div class="k"><div class="v mono" style="color:var(--bad)">${invalidTotal}</div><div class="t">${T('失效 ·')}${esc(rangeLabel(S.deletedRange))}${T('（已知）')}</div></div>
+    <div class="k"><div class="v mono" style="color:var(--bad)">${invalidTotal}</div><div class="t">${T('发现失效 · ')}${esc(rangeLabel(S.deletedRange))}</div></div>
     <div class="k"><div class="v mono">${(tasks || []).filter(t => t.enabled).length}/${(tasks || []).length}</div><div class="t">已启用的任务</div></div>
   </div>`;
   const deletedCard = `<section class="grp"><h3>失效追踪</h3><div class="row">
-    <div class="meta"><div class="lbl">${LANG === 'en-US' ? invalidTotal + ' invalid in ' + esc(rangeLabel(S.deletedRange)) + (invalidUnknown ? ' · ' + invalidUnknown + ' with unknown time' : '') : esc(rangeLabel(S.deletedRange)) + '内 ' + invalidTotal + ' 条' + (invalidUnknown ? '，另有 ' + invalidUnknown + ' 条时间未知' : '')}</div>
-    <div class="dsc">${T('失效时间是两次采集之间推断出来的——B 站不提供真实时间；旧数据一律标为未知，不计入时间范围。')}</div></div>
-    <div class="ctl">${rangeButtons()}<button class="btn" onclick="go('deleted')">查看已删除</button></div></div></section>`;
+    <div class="meta"><div class="lbl">${LANG === 'en-US' ? invalidTotal + ' invalid found in ' + esc(rangeLabel(S.deletedRange)) + (invalidUnknown ? ' · ' + invalidUnknown + ' with unknown actual time' : '') : esc(rangeLabel(S.deletedRange)) + '内发现 ' + invalidTotal + ' 条' + (invalidUnknown ? '，其中 ' + invalidUnknown + ' 条实际失效时间未知' : '')}</div>
+    <div class="dsc">${T('失效时间是两次采集之间推断的：只有距上次正常看到不超过 48 小时才标「约失效」；否则只知「发现于」本次采集，实际消失时间未知。时间范围按记录时间筛选。')}</div></div>
+    <div class="ctl">${rangeButtons()}<button class="btn" onclick="go('deleted')">查看失效收藏</button></div></div></section>`;
 
   let upsCard = '';
   if (upsInfo && upsInfo.ups) {
@@ -1302,8 +1497,8 @@ async function renderTasks() {
   try { targets = (await api('/api/backup-targets')).targets || []; } catch (e) { targets = []; }
   const pending = S.pending.size > 0;
   const head = `<div class="tasks-head">
-    <span class="note">来自 Windows 计划任务。开关在「采集范围」，时间与本页开关保存后才写进系统${pending ? '，<span class="pending">有改动未应用</span>' : ''}。</span>
-    <button class="btn primary" id="apply">应用计划任务</button>
+    <span class="note">来自托盘调度（OS 采集任务已停用）。开关在「采集范围」，时间与本页开关保存后生效${pending ? '，<span class="pending">有改动未应用</span>' : ''}。</span>
+    <button class="btn primary" id="apply">应用定时设置</button>
   </div>`;
   const table = `<section class="grp"><h3>任务</h3><table><thead><tr>
       <th>任务</th><th>状态</th><th>上次运行</th><th>下次运行</th><th>上次结果</th>
@@ -1326,7 +1521,7 @@ async function renderTasks() {
   btn.onclick = async () => {
     btn.disabled = true; btn.textContent = T('应用中…');
     try {
-      if (!window.confirm('将改写 Windows 计划任务（注册/更新），继续？')) { btn.disabled = false; btn.textContent = '应用计划任务'; return; }
+      if (!window.confirm('将保存定时设置到配置；Windows 采集任务会保持停用。继续？')) { btn.disabled = false; btn.textContent = '应用定时设置'; return; }
       const r = await api('/api/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
       S.tasks = r.tasks || S.tasks;
       S.pending.clear();
@@ -1334,7 +1529,7 @@ async function renderTasks() {
       renderTasks();
     } catch (e) {
       toast(T('应用失败：') + e.message, false);
-      btn.disabled = false; btn.textContent = T('应用计划任务');
+      btn.disabled = false; btn.textContent = T('应用定时设置');
     }
   };
 }
@@ -1342,19 +1537,90 @@ function refreshPending() {
   if (S.section === 'tasks') renderTasks();
 }
 
-async function renderDeleted() {
-  const unknownNote = S.deletedUnknown ? '，另有 ' + S.deletedUnknown + ' 条时间未知' : '';
-  const head = `<div class="sechead">已删除 <span style="font-size:12px;color:var(--muted)">（${esc(rangeLabel(S.deletedRange))}内 ${S.deletedTotal} 条${unknownNote}）</span></div>
-    <div class="secedesc">收集过、后来在 B 站上消失的视频。按失效时间倒序；只覆盖收藏视频——动态与文章没有可靠的失效信号，暂不追踪。时间未知的旧条目只在「全部」里显示。</div>
-    <div style="margin-bottom:12px">${rangeButtons()}</div>`;
-  main.innerHTML = `<div class="sec on">${head}<div class="empty">加载中…</div></div>`;
-  if (!S.deleted) await loadDeleted(S.deletedRange);
-  const rows = S.deleted || [];
-  if (!rows.length) {
-    main.innerHTML = `<div class="sec on">${head}<div class="empty">这个时间段内没有失效记录（或还没跑过收藏采集）。</div></div>`;
-    return;
+/* ---------- 已删除（失效收藏）：搜索 / 收藏夹筛选 / 排序 / 分页 / 复制 BV / 导出 CSV ---------- */
+const DELETED_PAGE_SIZE = 50;
+function deletedFilteredRows() {
+  const qq = String(S.deletedQuery || '').trim().toLowerCase();
+  const folder = String(S.deletedFolder || '');
+  let list = (S.deleted || []).filter(it => {
+    if (folder && String(it.folder || '') !== folder) return false;
+    if (!qq) return true;
+    const tags = Array.isArray(it.tags) ? it.tags.join(' ') : '';
+    const hay = [it.title, it.up, it.bvid, it.folder, tags].join(' ').toLowerCase();
+    return hay.includes(qq);
+  });
+  if (S.deletedSort === 'fav') list = list.slice().sort((a, b) => (Number(b.favTime) || 0) - (Number(a.favTime) || 0));
+  else if (S.deletedSort === 'title') list = list.slice().sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'));
+  else list = list.slice().sort((a, b) => {
+    // 所有记录按 invalidSince（发现/约失效时间）倒序；不把实际时间未知的
+    // 新发现排到后面，否则今天刚检出的条目会被旧"已知时间"记录压下去。
+    const as = String(a.invalidSince || ''); const bs = String(b.invalidSince || '');
+    if (as !== bs) return as < bs ? 1 : -1;
+    return (Number(b.favTime) || 0) - (Number(a.favTime) || 0);
+  });
+  return list;
+}
+function deletedPageDelta(delta) {
+  S.deletedPage = Math.max(0, (Number(S.deletedPage) || 0) + delta);
+  refreshDeletedList();
+}
+function deletedCopyBv() {
+  const list = deletedFilteredRows();
+  const text = list.map(it => it.bvid).filter(Boolean).join('\n');
+  if (!text) { toast('当前筛选没有可复制的 BV', false); return; }
+  const done = () => toast('已复制 ' + list.length + ' 个 BV', true);
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done();
+    } catch (e) { toast('复制失败：浏览器不允许访问剪贴板', false); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+  else fallback();
+}
+function deletedExportCsv() {
+  const list = deletedFilteredRows();
+  if (!list.length) { toast('当前筛选没有可导出的记录', false); return; }
+  const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const header = ['bvid', 'title', 'up', 'folder', 'invalidSince', 'known', 'favTime', 'play', 'danmaku', 'tags', 'link'];
+  const lines = [header.map(cell).join(',')];
+  for (const it of list) {
+    const favIso = it.favTime ? (() => { try { return new Date(Number(it.favTime) * 1000).toISOString(); } catch (e) { return ''; } })() : '';
+    lines.push([
+      it.bvid, it.title, it.up, it.folder, it.invalidSince, it.known ? 'true' : 'false', favIso,
+      it.play || 0, it.danmaku || 0, Array.isArray(it.tags) ? it.tags.join('|') : '',
+      'https://www.bilibili.com/video/' + (it.bvid || '')
+    ].map(cell).join(','));
   }
-  const body = rows.map(it => {
+  try {
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'bili-invalid-' + String(S.deletedRange || 'all') + '-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '') + '.csv';
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast('已导出 ' + list.length + ' 条', true);
+  } catch (e) { toast('导出失败：' + (e && e.message ? e.message : e), false); }
+}
+function deletedResetFilters() {
+  S.deletedQuery = ''; S.deletedFolder = ''; S.deletedSort = 'invalid'; S.deletedPage = 0;
+  renderSection();
+}
+function refreshDeletedList() {
+  const wrap = document.getElementById('dlistwrap');
+  if (!wrap) return;
+  const rows = deletedFilteredRows();
+  const totalPages = Math.max(1, Math.ceil(rows.length / DELETED_PAGE_SIZE));
+  if (S.deletedPage >= totalPages) S.deletedPage = totalPages - 1;
+  if (S.deletedPage < 0) S.deletedPage = 0;
+  const start = S.deletedPage * DELETED_PAGE_SIZE;
+  const pageRows = rows.slice(start, start + DELETED_PAGE_SIZE);
+  const filtered = rows.length !== (S.deleted || []).length || S.deletedQuery || S.deletedFolder;
+  const note = S.deletedTotal > (S.deleted || []).length
+    ? '<div class="secedesc" style="color:var(--bad)">接口返回被截断：后端只给了 ' + (S.deleted || []).length + ' / ' + S.deletedTotal + ' 条。请确认设置服务已加载新版（重启托盘设置服务后刷新本页）。</div>'
+    : '';
+  const body = pageRows.map(it => {
     const title = (it.title && it.title !== '已失效视频') ? it.title : T('（标题已丢失）');
     const img = it.cover
       ? `<img class="cover" loading="lazy" src="${esc(it.cover)}?t=${encodeURIComponent(token)}" alt="">`
@@ -1370,7 +1636,60 @@ async function renderDeleted() {
       <a class="dlink" href="https://www.bilibili.com/video/${esc(it.bvid)}" target="_blank" rel="noreferrer">${esc(it.bvid)}</a>
     </div>`;
   }).join('');
-  main.innerHTML = `<div class="sec on">${head}<section class="grp"><h3>${esc(rangeLabel(S.deletedRange))}内失效 ${rows.length} 条</h3><div class="dlist">${body}</div></section></div>`;
+  const pager = `<div style="display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px">
+      <button class="btn" type="button" onclick="deletedPageDelta(-1)" ${S.deletedPage <= 0 ? 'disabled' : ''}>上一页</button>
+      <span class="mono" style="font-size:12px">第 ${S.deletedPage + 1} / ${totalPages} 页 · 筛选后 ${rows.length} 条${filtered ? '（全部 ' + (S.deleted || []).length + '）' : ''}</span>
+      <button class="btn" type="button" onclick="deletedPageDelta(1)" ${S.deletedPage >= totalPages - 1 ? 'disabled' : ''}>下一页</button>
+    </div>`;
+  wrap.innerHTML = note + (rows.length
+    ? `<section class="grp"><h3>${esc(rangeLabel(S.deletedRange))}内发现 ${rows.length} 条</h3><div class="dlist">${body}</div>${pager}</section>`
+    : `<div class="empty">没有匹配当前筛选的记录。清空搜索或改回「全部收藏夹」再试；时间范围按发现/约失效时间筛选。</div>`);
+}
+async function renderDeleted() {
+  // 标题/计数依赖已加载的 S.deletedTotal / S.deletedUnknown；首屏加载前先建一次
+  // 占位标题，await 之后必须重建，否则深链首次进入会显示「0 条」而列表却有数据。
+  const buildHead = () => {
+    const unknownNote = S.deletedUnknown ? '，其中 ' + S.deletedUnknown + ' 条实际失效时间未知' : '';
+    return `<div class="sechead">失效收藏 <span style="font-size:12px;color:var(--muted)">（${esc(rangeLabel(S.deletedRange))}内发现 ${S.deletedTotal} 条${unknownNote}）</span></div>
+    <div class="secedesc">${T('收集过、后来在 B 站上消失的视频。按最近发现时间倒序；只覆盖收藏视频——动态与文章没有可靠的失效信号，暂不追踪。「发现于」是首次被采集标记失效的时间，不等于实际消失时间；「约失效」仅在距上次正常看到不超过 48 小时时给出。这里是托盘总表口径（比扩展库全）。')}</div>
+    <div style="margin-bottom:10px">${rangeButtons()}</div>`;
+  };
+  if (S.deleted == null) S.deletedTotal = 0;
+  if (S.section !== 'deleted' || !document.getElementById('dlistwrap')) {
+    main.innerHTML = `<div class="sec on">${buildHead()}<div class="empty">加载中…</div></div>`;
+  }
+  if (S.deleted == null) await loadDeleted(S.deletedRange);
+  if (S.section !== 'deleted') return;
+  const head = buildHead();
+  const folders = [...new Set((S.deleted || []).map(it => String(it.folder || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  main.innerHTML = `<div class="sec on">${head}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <input id="dsearch" class="sel" style="min-width:240px;flex:1 1 260px" placeholder="搜索标题 / UP / BV / 收藏夹 / 标签" value="${esc(S.deletedQuery || '')}" autocomplete="off">
+      <select id="dfolder" class="sel" title="按收藏夹筛选">
+        <option value="">全部收藏夹</option>
+        ${folders.map(f => `<option value="${esc(f)}" ${f === S.deletedFolder ? 'selected' : ''}>${esc(f)}</option>`).join('')}
+      </select>
+      <select id="dsort" class="sel" title="排序">
+        <option value="invalid" ${S.deletedSort === 'invalid' ? 'selected' : ''}>按发现时间（新→旧）</option>
+        <option value="fav" ${S.deletedSort === 'fav' ? 'selected' : ''}>按最近收藏时间</option>
+        <option value="title" ${S.deletedSort === 'title' ? 'selected' : ''}>按标题</option>
+      </select>
+      <button id="dcopy" class="btn" type="button">复制 BV 列表</button>
+      <button id="dcsv" class="btn" type="button">导出 CSV</button>
+      <button id="dreset" class="btn" type="button">重置筛选</button>
+    </div>
+    <div id="dlistwrap"></div>
+  </div>`;
+  const ds = document.getElementById('dsearch');
+  const df = document.getElementById('dfolder');
+  const dso = document.getElementById('dsort');
+  if (ds) ds.addEventListener('input', () => { S.deletedQuery = ds.value; S.deletedPage = 0; refreshDeletedList(); });
+  if (df) df.addEventListener('change', () => { S.deletedFolder = df.value; S.deletedPage = 0; refreshDeletedList(); });
+  if (dso) dso.addEventListener('change', () => { S.deletedSort = dso.value; S.deletedPage = 0; refreshDeletedList(); });
+  const dc = document.getElementById('dcopy'); if (dc) dc.addEventListener('click', deletedCopyBv);
+  const de = document.getElementById('dcsv'); if (de) de.addEventListener('click', deletedExportCsv);
+  const dr = document.getElementById('dreset'); if (dr) dr.addEventListener('click', deletedResetFilters);
+  refreshDeletedList();
 }
 
 const FAV_LEVELS = [
@@ -1384,12 +1703,12 @@ async function loadFolders() {
 }
 function renderFolders() {
   if (!S.folders) {
-    main.innerHTML = '<div class="sec on"><div class="sechead">收藏夹</div><div class="empty">加载中…</div></div>';
+    main.innerHTML = '<div class="sec on"><div class="sechead">收藏夹设置</div><div class="empty">加载中…</div></div>';
     loadFolders().then(() => { if (S.section === 'folders') renderFolders(); });
     return;
   }
   if (!S.folders.length) {
-    main.innerHTML = '<div class="sec on"><div class="sechead">收藏夹</div><div class="empty">还没有收藏夹数据——先跑一次收藏采集。</div></div>';
+    main.innerHTML = '<div class="sec on"><div class="sechead">收藏夹设置</div><div class="empty">还没有收藏夹数据——先跑一次收藏采集。</div></div>';
     return;
   }
   const rows = S.folders.map((f, i) => {
@@ -1402,7 +1721,7 @@ function renderFolders() {
       '<select class="sel" data-i="' + i + '">' + opts + '</select>' +
       '</div>';
   }).join('');
-  main.innerHTML = '<div class="sec on"><div class="sechead">收藏夹</div>' +
+  main.innerHTML = '<div class="sec on"><div class="sechead">收藏夹设置</div>' +
     '<div class="secedesc">拖动左侧手柄调整采集先后；级别决定这个夹在哪些采集里出现。改动即时保存，下一轮采集生效。</div>' +
     '<div style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
       '<button class="btn" id="folders-api">按 B 站顺序重排</button>' +
@@ -1508,7 +1827,25 @@ q.addEventListener('input', () => {
       }
     }
   }
-  main.innerHTML = `<div class="sec on"><div class="sechead">搜索</div><div class="secedesc">“${esc(S.query)}” ${blocks.length} 个结果</div>${blocks.join('') || '<div class="empty">没有匹配项。</div>'}</div>`;
+  // 自定义页面（不在 schema 里）也纳入搜索：直接给页面入口按钮
+  const pageIndex = [
+    { id: 'deleted', label: '失效收藏', keys: '已删除 失效 失效收藏 removed invalid deleted' },
+    { id: 'extension', label: '扩展设置', keys: '扩展设置 扩展 extension 浏览器扩展 跨端 设置对照' },
+    { id: 'tools', label: '诊断与报告', keys: '诊断 报告 体检 doctor report 导出 失效 工具 tools' },
+    { id: 'folders', label: '收藏夹设置', keys: '收藏夹 收藏夹设置 文件夹 folders favorite' },
+    { id: 'ups', label: 'UP 追踪', keys: 'UP 追踪 ups watch 更新' },
+    { id: 'share', label: '分享与备份', keys: '分享 备份 卡片 数据包 share backup' },
+    { id: 'tasks', label: '定时与自动', keys: '定时 自动 调度 tasks schedule' },
+    { id: 'collect', label: '采集范围', keys: '采集 范围 collect scope' },
+    { id: 'help', label: '帮助', keys: '帮助 说明 help' },
+    { id: 'insights', label: '只读阅读', keys: '只读 阅读 体检 报告 insights preset' }
+  ];
+  const lq = S.query.toLowerCase();
+  const pageHits = pageIndex.filter(p => p.keys.toLowerCase().includes(lq) || p.label.toLowerCase().includes(lq));
+  const pageBlock = pageHits.length
+    ? `<section class="grp"><h3>页面入口</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${pageHits.map(p => `<button class="btn" type="button" onclick="go('${p.id}')">${esc(p.label)}</button>`).join('')}</div></section>`
+    : '';
+  main.innerHTML = `<div class="sec on"><div class="sechead">搜索</div><div class="secedesc">“${esc(S.query)}” ${blocks.length} 个设置项${pageHits.length ? ' + ' + pageHits.length + ' 个页面入口' : ''}</div>${pageBlock}${blocks.join('') || (pageHits.length ? '' : '<div class="empty">没有匹配项。</div>')}</div>`;
   bindControls(main);
 });
 

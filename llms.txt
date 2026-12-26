@@ -32,6 +32,40 @@ following daily into plain local files, and never uploads anything:
 | `<DataRoot>/last-result.json` | machine-readable result of the latest collection run |
 | `status.json` | scheduler state for the tray indicator |
 
+## AI action entry points (distribution build)
+
+The release ships **without** `config.json` on purpose. Before the first AI use, either run
+`setup.ps1 -Yes -DataRoot <path>` once (writes `config.json` next to the scripts), or pass the
+data root explicitly per script: `ai-index.ps1` accepts `-DataRoot <path>` or `-ConfigFile <path>`;
+`actions.ps1` and `ai-setup.ps1` accept `-DataRootOverride <path>` (there is no `-DataRoot` /
+`-ConfigFile` on those two). In `config.example.json`
+`AllowLogin` defaults to `false` and `DistributionMode` to `true`: anonymous reads work, but
+login-based collection stays off until the owner sets `AllowLogin=true` and restarts the tray.
+
+- `ai-index.ps1` — L0 manifest for AI consumers (schema `bili-ai-index/0.1`): sources, sizes,
+  freshness, presets, tools. No titles or comments. `.\ai-index.ps1 [-DataRoot <path>]`.
+- `actions.ps1` — the AI-triggered action entry; every call appends one line with
+  `origin:"ai"` to `<DataRoot>\_ai\actions.jsonl` (use `-NoLog` for read-only tests):
+  - `-Action find -Query <text> [-Limit N] [-Online]` — local archive first via `query.ps1`;
+    when the archive has no hit (or `-Online` is passed) it also queries Bilibili's public
+    video search and appends `{"online":true,"items":[{bvid,title,author,duration,play}]}` to
+    `output`. `ok:true` means the local query itself worked; if the local query fails the call
+    returns `ok:false` with an error even when online candidates were returned.
+  - `-Action open -Bvid <BV...> | -Url <url> [-Fullscreen]` — open in the browser.
+  - `-Action play -LocalFile <path> [-Player dandanplay|mpv|system]` — play a local file;
+    dandanplay is mapped through its remote API (127.0.0.1:808) when reachable.
+  - `-Action download -Bvid <BV...> [-Downloader <exe>]` — create `<DataRoot>\下载\<bvid>\meta.json`
+    and optionally launch an external downloader; no downloader is bundled.
+  - `-Action log -ActionName favorite|watch-later -Bvid <BV...>` — record an action done elsewhere.
+- `ai-setup.ps1` — probe installed players (dandanplay / mpv / potplayer) and write
+  `<DataRoot>\_ai\players.json` used by `actions.ps1 -Action play`.
+- Other read-only layers: `preset.ps1` (6 presets: fav-folder-audit, weekly-topics, up-profile,
+  collection-audit, special-follow-seat, delayed-revisit), `signals.ps1` (`bili-signals/0.1`),
+  `revisit.ps1` (delayed revisit queue), `eval.ps1` (`bili-eval/0.1`, offline rule-based).
+- Installer (unsigned, optional): `dist-update\B印象-Setup-0.1.2-local.exe`; portable zip is
+  `dist\bili-memory-0.1.2-local.zip`.
+- Full Chinese guide: `docs\AI引导-观看动作-20261226.md`.
+
 ## Query it, do not re-parse it
 
 `query.ps1` is the supported read interface: local only, no browser, no network.

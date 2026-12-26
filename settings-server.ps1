@@ -7,13 +7,16 @@
     GET  /api/config      { schema, config }              (fast, no cache)
     GET  /api/tasks       { tasks }                       (5 s cache)
     GET  /api/history     { days }                        (60 s cache)
+    GET  /api/preset?id=  runs a whitelisted read-only preset.ps1 preset (slow)
     POST /api/save        { key, value } -> save one item
     POST /api/apply       re-register scheduled tasks from config.json
 
   Design rules:
     - binds 127.0.0.1 only, random port, one-shot token in the URL
     - no external requests, no credentials, reads/writes config.json only
-    - exits on its own after IdleMinutes without a request
+    - IdleMinutes > 0: exits on its own after IdleMinutes without a request
+    - IdleMinutes 0: no idle exit (used by the tray, which passes -ParentPid and
+      keeps the server alive for exactly as long as the tray process runs)
     - saved items are validated against settings.schema.json before writing
     - ASCII-only on purpose: Windows PowerShell 5.1 decodes BOM-less .ps1 as
       GBK, one non-ASCII byte here would break parsing. User-facing text lives
@@ -24,8 +27,9 @@
 #>
 [CmdletBinding()]
 param(
-    [int]$Port = 0,
+    [int]$Port = 47650,
     [int]$IdleMinutes = 30,
+    [int]$ParentPid = 0,
     [switch]$NoBrowser,
     [string]$Section = ''
 )
@@ -99,6 +103,12 @@ $DirDetail = Join-Path $DataRoot $(if ($Cfg.Dirs.Detail) { [string]$Cfg.Dirs.Det
 $DetailFile = Join-Path $DirDetail 'details.jsonl'
 
 $Schema = Read-JsonFile $SchemaFile
+# Distribution mode: hide local-enhanced sections (watch / tools).
+$distMode = $false
+if ($Cfg.PSObject.Properties.Name -contains 'DistributionMode') { $distMode = [bool]$Cfg.DistributionMode }
+if ($distMode -and $Schema -and $Schema.sections) {
+    $Schema.sections = @($Schema.sections | Where-Object { $_.id -ne 'watch' -and $_.id -ne 'tools' })
+}
 $SchemaItems = @{}
 foreach ($sec in @($Schema.sections)) {
     foreach ($g in @($sec.groups)) {
@@ -132,9 +142,13 @@ function Read-LinesShared {
 
 function Get-DeletedItems {
     # Favourites that the collection run has confirmed as gone: the master table
-    # keeps invalid = true plus invalid_since, so "recently deleted" is a sort.
-    # Days = 0 means all time; the window filters on invalid_since.
-    param([int]$Days = 30, [int]$Limit = 300)
+    # keeps invalid = true plus invalid_since = when the collector first recorded
+    # it invalid. Days = 0 means all time; a window filters on that recorded time
+    # for EVERY invalid row, including rows whose true removal time is unknown.
+    # (invalid_known only says whether invalid_since is a trustworthy approximation
+    # of removal time: last healthy sighting <= 48 h before detection. Hiding
+    # unknown-time rows from windows made fresh detections look like no update.)
+    param([int]$Days = 30, [int]$Limit = 5000)
     $master = Join-Path $DirFav $MasterFile
     if (-not (Test-Path $master)) { return [pscustomobject]@{ total = 0; unknown = 0; items = @(); days = $Days } }
     $cutoff = ''
@@ -160,17 +174,15 @@ function Get-DeletedItems {
         try { $o = $line | ConvertFrom-Json } catch { continue }
         if ($o.invalid -ne $true) { continue }
         $since = [string]$o.invalid_since
-        # invalid_known is written by the collector when the item turned dead
-        # between two nearby scans. Old rows have no field: their removal time
-        # is genuinely unknown, so they never count as "recently deleted".
         $known = ($o.invalid_known -eq $true)
-        if (-not $known) {
-            $unknown++
-            if (-not $isAll) { continue }
-        } elseif ($cutoff -and (-not $since -or $since -lt $cutoff)) {
-            continue
+        if (-not $isAll) {
+            # No recorded timestamp cannot be placed in a time window; it still
+            # appears under all-time. Otherwise time windows use the recorded
+            # invalid_since (discovery time), with known=false shown as such.
+            if (-not $since -or ($cutoff -and $since -lt $cutoff)) { continue }
         }
         $total++
+        if (-not $known) { $unknown++ }
         if ($items.Count -ge $Limit) { continue }
         $bvid = [string]$o.bvid
         $tagsVal = @()
@@ -216,7 +228,7 @@ function Get-DeletedItemsCached {
     param([int]$Days = 30)
     $key = [string]$Days
     if ($script:Cache.deleted -and $script:Cache.deletedKey -eq $key -and ((Get-Date) - $script:Cache.deletedAt).TotalSeconds -lt 60) { return $script:Cache.deleted }
-    $script:Cache.deleted = Get-DeletedItems -Days $Days -Limit 300
+    $script:Cache.deleted = Get-DeletedItems -Days $Days -Limit 5000
     $script:Cache.deletedKey = $key
     $script:Cache.deletedAt = Get-Date
     return $script:Cache.deleted
@@ -231,10 +243,29 @@ function Get-TaskStates {
         $last = ''
         $next = ''
         $result = $null
+        $stateName = ''
         if ($info) {
             if ($info.LastRunTime -and $info.LastRunTime.Year -gt 1999) { $last = $info.LastRunTime.ToString('yyyy-MM-dd HH:mm') }
             if ($info.NextRunTime -and $info.NextRunTime.Year -gt 1999) { $next = $info.NextRunTime.ToString('yyyy-MM-dd HH:mm') }
             $result = $info.LastTaskResult
+        }
+        # 2026-12-01: the tray owns the schedule. An OS task that is Disabled
+        # while Automation says "scheduled" is the normal state now, not an
+        # error: show "tray" and the next run the tray would pick.
+        if ($st -and [string]$st.State -eq 'Disabled' -and ((Get-Prop $Cfg $t.key) -eq 'scheduled')) {
+            $stateName = 'tray'
+            $schedKey = 'Schedule.' + ($t.key -replace '^Automation\.', '')
+            $sched = [string](Get-Prop $Cfg $schedKey)
+            if ($sched -match '^\s*(\d{1,2}):(\d{2})\s*$') {
+                $nextAt = (Get-Date).Date.AddHours([int]$Matches[1]).AddMinutes([int]$Matches[2])
+                $weekly = ($t.name -eq 'DSH-BiliBackup' -or $t.name -eq 'DSH-BiliFollows' -or $t.name -eq 'DSH-BiliCold')
+                if ($weekly) {
+                    while (($nextAt.DayOfWeek -ne [System.DayOfWeek]::Sunday) -or ($nextAt -le (Get-Date))) { $nextAt = $nextAt.AddDays(1) }
+                } elseif ($nextAt -le (Get-Date)) {
+                    $nextAt = $nextAt.AddDays(1)
+                }
+                $next = $nextAt.ToString('yyyy-MM-dd HH:mm')
+            }
         }
         $out += [pscustomobject]@{
             name       = $t.name
@@ -242,7 +273,7 @@ function Get-TaskStates {
             mode       = $t.mode
             key        = $t.key
             installed  = [bool]$st
-            state      = $(if ($st) { [string]$st.State } else { 'missing' })
+            state      = $(if ($stateName) { $stateName } elseif ($st) { [string]$st.State } else { 'missing' })
             lastRun    = $last
             lastResult = $result
             nextRun    = $next
@@ -646,24 +677,110 @@ function Send-Binary {
     $Stream.Flush()
 }
 
+function Invoke-ToolScript {
+    # Runs one of the tray's local scripts in a hidden child PowerShell and
+    # returns its stdout/stderr plus the exit code (max 300 s).
+    # -UseNewEnvironment avoids the Windows PowerShell 5.1 Start-Process bug
+    # where an env block with cased duplicates (HTTPS_PROXY / https_proxy)
+    # throws "keyword already added"; the tools only need the local filesystem.
+    param([string]$ScriptPath, [string]$ExtraArgs = '')
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $cmdExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $outFile = [System.IO.Path]::GetTempFileName()
+    $errFile = [System.IO.Path]::GetTempFileName()
+    try {
+        $inner = '"' + $ps + '" -NoProfile -ExecutionPolicy Bypass -File "' + $ScriptPath + '"'
+        if ($ExtraArgs) { $inner = $inner + ' ' + $ExtraArgs }
+        $argLine = '/d /s /c "' + $inner + ' > "' + $outFile + '" 2> "' + $errFile + '""'
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $cmdExe
+        $psi.Arguments = $argLine
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        if (-not $proc.WaitForExit(300000)) {
+            try { $proc.Kill() } catch { }
+            return @{ exitCode = -1; output = 'timeout after 300s' }
+        }
+        $strictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+        $outText = ''
+        $errText = ''
+        try {
+            $ob = [System.IO.File]::ReadAllBytes($outFile)
+            if ($ob.Length -gt 0) {
+                try { $outText = $strictUtf8.GetString($ob) } catch { $outText = [System.Text.Encoding]::Default.GetString($ob) }
+            }
+        } catch { }
+        try {
+            $eb = [System.IO.File]::ReadAllBytes($errFile)
+            if ($eb.Length -gt 0) {
+                try { $errText = $strictUtf8.GetString($eb) } catch { $errText = [System.Text.Encoding]::Default.GetString($eb) }
+            }
+        } catch { }
+        $all = $outText
+        if ($errText) { $all = $all + "`n[stderr]`n" + $errText }
+        return @{ exitCode = $proc.ExitCode; output = $all.Trim() }
+    } finally {
+        try { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue } catch { }
+        try { Remove-Item -LiteralPath $errFile -Force -ErrorAction SilentlyContinue } catch { }
+    }
+}
+
 function Send-Response {
-    param($Stream, [int]$Code, [string]$Type, [string]$Body)
+    param($Stream, [int]$Code, [string]$Type, [string]$Body, [string]$SetCookie = '')
     $bytes = $Utf8.GetBytes($Body)
+    $cookieLine = ''
+    if ($SetCookie) { $cookieLine = 'Set-Cookie: ' + $SetCookie + "`r`n" }
     $head = 'HTTP/1.1 ' + $Code + ' OK' + "`r`n" +
             'Content-Type: ' + $Type + '; charset=utf-8' + "`r`n" +
             'Content-Length: ' + $bytes.Length + "`r`n" +
             'Connection: close' + "`r`n" +
-            'Cache-Control: no-store' + "`r`n" + "`r`n"
+            'Cache-Control: no-store' + "`r`n" +
+            $cookieLine + "`r`n"
     $hb = [System.Text.Encoding]::ASCII.GetBytes($head)
     $Stream.Write($hb, 0, $hb.Length)
     if ($bytes.Length -gt 0) { $Stream.Write($bytes, 0, $bytes.Length) }
     $Stream.Flush()
 }
 
+function Send-Redirect {
+    param($Stream, [string]$Location)
+    $head = 'HTTP/1.1 302 Found' + "`r`n" +
+            'Location: ' + $Location + "`r`n" +
+            'Content-Length: 0' + "`r`n" +
+            'Connection: close' + "`r`n" +
+            'Cache-Control: no-store' + "`r`n" + "`r`n"
+    $hb = [System.Text.Encoding]::ASCII.GetBytes($head)
+    $Stream.Write($hb, 0, $hb.Length)
+    $Stream.Flush()
+}
+
 # ------------------------------------------------------------------ server --
 $token = [guid]::NewGuid().ToString('N')
-$listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
-$listener.Start()
+$listener = $null
+if ($Port -gt 0) {
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
+        $listener.Start()
+    } catch {
+        # Fixed port busy: if it is another settings server for this app, reuse
+        # it by opening its /open entry; otherwise fall back to a random port.
+        $existing = ''
+        try { $existing = (Invoke-WebRequest -UseBasicParsing -Uri ('http://127.0.0.1:' + $Port + '/ping') -TimeoutSec 2).Content } catch { }
+        if ($existing -match 'bili-impression-settings') {
+            $openUrl = 'http://127.0.0.1:' + $Port + '/open'
+            if ($Section) { $openUrl = $openUrl + '?section=' + [uri]::EscapeDataString($Section) }
+            if (-not $NoBrowser) { try { Start-Process $openUrl } catch { } }
+            exit 0
+        }
+        $listener = $null
+        $Port = 0
+    }
+}
+if ($null -eq $listener) {
+    $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
+    $listener.Start()
+}
 $actualPort = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
 $url = 'http://127.0.0.1:' + $actualPort + '/?t=' + $token
 if ($Section) { $url = $url + '#' + $Section }
@@ -675,6 +792,8 @@ $stateFile = Join-Path $Root 'settings-server.json'
     token = $token
     url   = $url
     started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+    idleMinutes = $IdleMinutes
+    parentPid = $ParentPid
 } | ConvertTo-Json -Depth 3 | ForEach-Object { [System.IO.File]::WriteAllText($stateFile, $_, $Utf8) }
 
 Write-Host ('settings server: ' + $url)
@@ -682,11 +801,21 @@ if (-not $NoBrowser) {
     try { Start-Process $url } catch { Write-Host ('could not open browser: ' + $_.Exception.Message) }
 }
 
-$idleSeconds = [Math]::Max(1, $IdleMinutes) * 60
+# IdleMinutes <= 0 disables the idle timeout. When started by the tray it is
+# owned by that process: -ParentPid is checked every few seconds and the
+# server stops as soon as the tray is gone (no orphan process, no manual quit).
+$idleSeconds = 0
+if ($IdleMinutes -gt 0) { $idleSeconds = $IdleMinutes * 60 }
 $lastHit = Get-Date
+$lastParentCheck = Get-Date
 
 try {
-    while (((Get-Date) - $lastHit).TotalSeconds -lt $idleSeconds) {
+    while ($true) {
+        if ($idleSeconds -gt 0 -and ((Get-Date) - $lastHit).TotalSeconds -ge $idleSeconds) { break }
+        if ($ParentPid -gt 0 -and ((Get-Date) - $lastParentCheck).TotalSeconds -ge 5) {
+            $lastParentCheck = Get-Date
+            if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
+        }
         if (-not $listener.Pending()) { Start-Sleep -Milliseconds 200; continue }
         $client = $listener.AcceptTcpClient()
         $client.ReceiveTimeout = 10000
@@ -758,8 +887,30 @@ try {
                 $client.Close()
                 continue
             }
+            # Loopback-only public entries: /ping is identity, /open redirects to
+            # the current tokenized URL. Neither changes local state.
+            if ($method -eq 'GET' -and $path -eq '/ping') {
+                Send-Response $stream 200 'application/json' '{"ok":true,"app":"bili-impression-settings"}'
+                $client.Close()
+                continue
+            }
+            if ($method -eq 'GET' -and $path -eq '/open') {
+                $secName = 'overview'
+                if ($qs -match '(?:^|&)section=([A-Za-z]+)') { $secName = $matches[1] }
+                $allow = @('overview','collect','folders','tasks','card','deleted','extension','watch','ups','share','advanced','help','insights')
+                if ($allow -notcontains $secName) { $secName = 'overview' }
+                Send-Redirect $stream ('http://127.0.0.1:' + $actualPort + '/?t=' + $token + '#' + $secName)
+                $client.Close()
+                continue
+            }
             $reqToken = $queryToken
-            if (-not $reqToken -and $headers.ContainsKey('x-token')) { $reqToken = $headers['x-token'] }
+            if (-not $reqToken -and $headers.ContainsKey('x-token')) { $reqToken = [string]$headers['x-token'] }
+            # The page strips ?t= from the address bar after load; allow refresh
+            # and later API calls through the session cookie set on the HTML response.
+            if (-not $reqToken -and $headers.ContainsKey('cookie')) {
+                $cookieHead = [string]$headers['cookie']
+                if ($cookieHead -match '(?:^|;\s*)bsess=([0-9a-f]{32})') { $reqToken = $matches[1] }
+            }
             if ($reqToken -ne $token) {
                 Send-Response $stream 403 'text/plain' 'forbidden'
                 $client.Close()
@@ -768,7 +919,7 @@ try {
             $lastHit = Get-Date
 
             if ($method -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) {
-                Send-Response $stream 200 'text/html' ([System.IO.File]::ReadAllText($HtmlFile, [System.Text.Encoding]::UTF8))
+                Send-Response $stream 200 'text/html' ([System.IO.File]::ReadAllText($HtmlFile, [System.Text.Encoding]::UTF8)) ('bsess=' + $token + '; Path=/; HttpOnly; SameSite=Strict')
             }
             elseif ($method -eq 'GET' -and $path -match '^/cover/(?:([A-Za-z0-9_-]+)/)?([A-Za-z0-9_-]+)\.(jpg|png)$') {
                 $sub = $matches[1]
@@ -791,6 +942,113 @@ try {
                     Send-Binary $stream 'image/jpeg' ([System.IO.File]::ReadAllBytes($file))
                 } else {
                     Send-Response $stream 404 'text/plain' 'not found'
+                }
+            }
+            elseif ($distMode -and ($path -like '/api/watch*' -or $path -eq '/api/tool')) {
+                # Distribution mode: local-enhanced APIs stay in code but are not reachable.
+                Send-Response $stream 403 'application/json' '{"ok":false,"error":"disabled in distribution mode"}'
+            }
+            elseif ($method -eq 'POST' -and $path -eq '/api/tool') {
+                $tool = ''
+                try { $reqObj = $body | ConvertFrom-Json; $tool = [string]$reqObj.name } catch { }
+                $toolPaths = @{
+                    'doctor' = 'doctor.ps1'
+                    'report' = 'report.ps1'
+                    'export-invalid' = 'tools\export-fav-invalid.ps1'
+                }
+                $toolArgs = @{
+                    'doctor' = ''
+                    'report' = '-TopN 25'
+                    'export-invalid' = ''
+                }
+                if (-not $toolPaths.ContainsKey($tool)) {
+                    Send-Response $stream 400 'application/json' '{"ok":false,"error":"unknown tool"}'
+                } else {
+                    $scriptPath = Join-Path $Root $toolPaths[$tool]
+                    if (-not (Test-Path -LiteralPath $scriptPath)) {
+                        Send-Response $stream 200 'application/json' '{"ok":false,"error":"script not found"}'
+                    } else {
+                        $res = Invoke-ToolScript -ScriptPath $scriptPath -ExtraArgs $toolArgs[$tool]
+                        $payload = [pscustomobject]@{
+                            ok = ($res.exitCode -eq 0)
+                            tool = $tool
+                            exitCode = $res.exitCode
+                            output = [string]$res.output
+                        }
+                        Send-Response $stream 200 'application/json' ($payload | ConvertTo-Json -Depth 5)
+                    }
+                }
+            }
+            elseif ($method -eq 'GET' -and $path -eq '/api/preset') {
+                # Read-only Insights entry: runs one whitelisted preset.ps1
+                # preset in a hidden child process and returns its JSON output.
+                # No arguments from the request other than the whitelisted id.
+                $presetId = ''
+                if ($qs -match '(?:^|&)id=([^&]*)') { $presetId = [uri]::UnescapeDataString($matches[1]) }
+                if ($presetId -notmatch '^[a-z0-9-]+$') { $presetId = '' }
+                $presetAllow = @('fav-folder-audit','weekly-topics','up-profile','collection-audit','special-follow-seat','delayed-revisit')
+                if ($presetAllow -notcontains $presetId) {
+                    Send-Response $stream 400 'application/json' '{"ok":false,"error":"unknown preset"}'
+                } else {
+                    $presetScript = Join-Path $Root 'preset.ps1'
+                    if (-not (Test-Path -LiteralPath $presetScript)) {
+                        Send-Response $stream 200 'application/json' '{"ok":false,"error":"script not found"}'
+                    } else {
+                        $presetRes = Invoke-ToolScript -ScriptPath $presetScript -ExtraArgs ('-Preset ' + $presetId + ' -Json')
+                        $presetPayload = [pscustomobject]@{
+                            ok = ($presetRes.exitCode -eq 0)
+                            id = $presetId
+                            exitCode = $presetRes.exitCode
+                            output = [string]$presetRes.output
+                        }
+                        Send-Response $stream 200 'application/json' ($presetPayload | ConvertTo-Json -Depth 4)
+                    }
+                }
+            }
+            elseif ($method -eq 'POST' -and $path -eq '/api/open-extension') {
+                $extId = 'mmmmlaojoakhcpcndgkmeafpeklpcefp'
+                $targets = @{
+                    'options' = 'options.html#overview'
+                    'tray' = 'options.html#tray'
+                    'retention' = 'options.html#retention'
+                    'export' = 'options.html#export'
+                    'import' = 'options.html#import'
+                    'logs' = 'options.html#logs'
+                    'activity' = 'options.html#activity'
+                    'archive' = 'archive.html'
+                    'invalid' = 'archive.html#invalid'
+                }
+                $tgt = ''
+                try { $reqObj = $body | ConvertFrom-Json; $tgt = [string]$reqObj.target } catch { }
+                if (-not $targets.ContainsKey($tgt)) {
+                    Send-Response $stream 400 'application/json' '{"ok":false,"error":"unknown target"}'
+                } else {
+                    $extUrl = 'chrome-extension://' + $extId + '/' + $targets[$tgt]
+                    $browser = ''
+                    $cands = New-Object System.Collections.ArrayList
+                    if ($env:ProgramFiles) {
+                        [void]$cands.Add((Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'))
+                        [void]$cands.Add((Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'))
+                    }
+                    $pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+                    if ($pf86) {
+                        [void]$cands.Add((Join-Path $pf86 'Google\Chrome\Application\chrome.exe'))
+                        [void]$cands.Add((Join-Path $pf86 'Microsoft\Edge\Application\msedge.exe'))
+                    }
+                    if ($env:LOCALAPPDATA) {
+                        [void]$cands.Add((Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe'))
+                    }
+                    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { $browser = $c; break } }
+                    if (-not $browser) {
+                        Send-Response $stream 200 'application/json' '{"ok":false,"error":"no Chrome/Edge found; copy the address manually"}'
+                    } else {
+                        try {
+                            Start-Process -FilePath $browser -ArgumentList @($extUrl) | Out-Null
+                            Send-Response $stream 200 'application/json' ('{"ok":true,"target":"' + $tgt + '"}')
+                        } catch {
+                            Send-Response $stream 200 'application/json' '{"ok":false,"error":"browser launch failed"}'
+                        }
+                    }
                 }
             }
             elseif ($method -eq 'GET' -and $path -eq '/api/deleted') {
@@ -1306,6 +1564,7 @@ try {
                 Send-Response $stream 404 'text/plain' 'not found'
             }
         } catch {
+            try { [System.IO.File]::AppendAllText((Join-Path $env:TEMP 'bili-settings-server-error.log'), ((Get-Date).ToString('HH:mm:ss') + ' ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace + "`r`n"), (New-Object System.Text.UTF8Encoding($false))) } catch { }
             try { Send-Response $stream 500 'text/plain' 'internal error' } catch { }
         } finally {
             try { $client.Close() } catch { }
@@ -1313,6 +1572,12 @@ try {
     }
 } finally {
     try { $listener.Stop() } catch { }
-    try { Remove-Item $stateFile -Force -ErrorAction SilentlyContinue } catch { }
+    # Only the instance that owns the state file may remove it. An older
+    # random-port instance exiting must not delete the state of the live
+    # fixed-port instance.
+    try {
+        $curState = Get-Content -Raw -Encoding UTF8 $stateFile -ErrorAction Stop | ConvertFrom-Json
+        if ([int]$curState.pid -eq $PID) { Remove-Item $stateFile -Force -ErrorAction SilentlyContinue }
+    } catch { }
     Write-Host 'settings server stopped'
 }
