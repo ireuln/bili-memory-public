@@ -4,7 +4,6 @@
 |---|---|
 | `app.ico` | 托盘 / 启动器 / 安装器图标（由 `build\make-icon.ps1` 直接生成：紫色圆角底 + 粗体 B，256px PNG-in-ICO） |
 | `cover.png` | 根 `README.md` 的封面图 |
-| `icon-concept.svg` | 图标概念草图（`docs\主图标设计草案-20261226.md` 引用） |
 | `chime-soft.wav` | 托盘提示音（`build\src\UiNotice.cs` 的 soft 模式） |
 | `lang/zh-CN.json`、`lang/en-US.json` | 界面语言包：只覆盖显示标签（Tray / Share / Drafts.shareLabel），不翻译数据路径；由 `lib\ui-lang.ps1` 合并，`config.json → UiLanguage` 选择 |
 | `share/card.html` | 分享卡片 HTML 模板（占位符由 `scripts\ui\share.ps1` 填充） |
