@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 # would leak the developer's home directory into the repo (the pre-publish
 # scanner blocks that on purpose).
 $proj = Split-Path -Parent $PSScriptRoot
-$path = Join-Path $proj 'tray.ps1'
+$path = Join-Path $proj 'scripts\tray.ps1'
 $fnsPath = Join-Path $proj 'tools\popup-wpf-fns.ps1'
 $t = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
 $newFns = [System.IO.File]::ReadAllText($fnsPath, [System.Text.Encoding]::UTF8)

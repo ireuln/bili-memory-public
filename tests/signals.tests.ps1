@@ -12,7 +12,7 @@
 #>
 
 $root = Split-Path -Parent $PSScriptRoot
-$signals = Join-Path $root 'signals.ps1'
+$signals = Join-Path $root 'scripts\ai\signals.ps1'
 $tmp = Join-Path $env:TEMP ('bili-signals-' + [guid]::NewGuid().ToString('N'))
 $data = Join-Path $tmp 'data'
 $hist = Join-Path $data 'hist'

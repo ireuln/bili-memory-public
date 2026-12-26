@@ -6,8 +6,8 @@
 #>
 
 $root = Split-Path -Parent $PSScriptRoot
-$server = Join-Path $root 'settings-server.ps1'
-$html = [System.IO.File]::ReadAllText((Join-Path $root 'settings.html'), [System.Text.Encoding]::UTF8)
+$server = Join-Path $root 'scripts\settings-server.ps1'
+$html = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\ui\settings.html'), [System.Text.Encoding]::UTF8)
 
 # Minimal stub used by Get-DeletedItems for reading the master/file lines.
 function Read-LinesShared {

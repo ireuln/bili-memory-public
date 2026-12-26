@@ -5,7 +5,7 @@
   ASCII-only on purpose (Windows PowerShell 5.1).
 #>
 
-$script:EvalPs1 = Join-Path (Split-Path -Parent $PSScriptRoot) 'eval.ps1'
+$script:EvalPs1 = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\ai\eval.ps1'
 
 function Invoke-EvalCli {
     param([string[]]$Arguments)

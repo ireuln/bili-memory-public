@@ -9,7 +9,7 @@
 #>
 
 $root = Split-Path -Parent $PSScriptRoot
-$preset = Join-Path $root 'preset.ps1'
+$preset = Join-Path $root 'scripts\ai\preset.ps1'
 $tmp = Join-Path $env:TEMP ('bili-preset-' + [guid]::NewGuid().ToString('N'))
 $dataRoot = Join-Path $tmp 'data'
 $favOut = Join-Path $tmp 'fav-out.json'
@@ -777,14 +777,20 @@ Describe 'preset.ps1 up-profile' {
         $LASTEXITCODE | Should Be 2
         Test-Path -LiteralPath $badInside | Should Be $false
 
-        & powershell.exe @($base + @('-Up', 'AlphaUP')) | Out-Null
-        $LASTEXITCODE | Should Not Be 0
-        & powershell.exe @($base + @('-Up', 'NoSuchUP')) | Out-Null
-        $LASTEXITCODE | Should Not Be 0
-        & powershell.exe @($base + @('-Up', 'BV1NOSUCH001')) | Out-Null
-        $LASTEXITCODE | Should Not Be 0
-        & powershell.exe @($base) | Out-Null
-        $LASTEXITCODE | Should Not Be 0
+        # These calls are expected to fail and print an error; keep their stderr
+        # from becoming a terminating error under the runner's Stop preference.
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & powershell.exe @($base + @('-Up', 'AlphaUP')) 2>$null | Out-Null
+            $LASTEXITCODE | Should Not Be 0
+            & powershell.exe @($base + @('-Up', 'NoSuchUP')) 2>$null | Out-Null
+            $LASTEXITCODE | Should Not Be 0
+            & powershell.exe @($base + @('-Up', 'BV1NOSUCH001')) 2>$null | Out-Null
+            $LASTEXITCODE | Should Not Be 0
+            & powershell.exe @($base) 2>$null | Out-Null
+            $LASTEXITCODE | Should Not Be 0
+        } finally { $ErrorActionPreference = $prevEap }
     }
 }
 
@@ -1453,15 +1459,15 @@ Describe 'preset.ps1 special-follow-seat' {
     )
 
     function Write-SeatSnap {
-        param([string]$Mid, [bool]$Ok, [long]$LastTs, [string]$LastTitle, [int]$Code = 0, [string]$Error = '', [string]$CheckedAt = '2026-12-25T20:00:00+08:00', [object[]]$Recent = @())
-        $o = [ordered]@{ schema = 'bili-up-dynamics/0.1'; mid = $Mid; uname = ''; is_special = $true; checked_at = $CheckedAt; ok = $Ok; code = $Code; message = ''; error = $Error; pages_fetched = 2; has_more = $false; fetched_count = @($Recent).Count; last_dynamic_at = $(if ($LastTs -gt 0) { ([DateTimeOffset]::FromUnixTimeSeconds($LastTs)).ToOffset([TimeSpan]::FromHours(8)).ToString("yyyy-MM-dd'T'HH:mm:sszzz") } else { $null }); last_dynamic_ts = $(if ($LastTs -gt 0) { $LastTs } else { $null }); last_dynamic_title = $LastTitle; last_dynamic_id = ''; recent_dynamics = @($Recent) }
+        param([string]$Mid, [bool]$Ok, [long]$LastTs, [string]$LastTitle, [int]$Code = 0, [string]$ErrorText = '', [string]$CheckedAt = '2026-12-25T20:00:00+08:00', [object[]]$Recent = @())
+        $o = [ordered]@{ schema = 'bili-up-dynamics/0.1'; mid = $Mid; uname = ''; is_special = $true; checked_at = $CheckedAt; ok = $Ok; code = $Code; message = ''; error = $ErrorText; pages_fetched = 2; has_more = $false; fetched_count = @($Recent).Count; last_dynamic_at = $(if ($LastTs -gt 0) { ([DateTimeOffset]::FromUnixTimeSeconds($LastTs)).ToOffset([TimeSpan]::FromHours(8)).ToString("yyyy-MM-dd'T'HH:mm:sszzz") } else { $null }); last_dynamic_ts = $(if ($LastTs -gt 0) { $LastTs } else { $null }); last_dynamic_title = $LastTitle; last_dynamic_id = ''; recent_dynamics = @($Recent) }
         [System.IO.File]::WriteAllText((Join-Path $seatBy ($Mid + '.json')), ($o | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
     }
     Write-SeatSnap -Mid '5001' -Ok $true -LastTs (Get-Ts 12 20) -LastTitle 'Active dyn' -Recent @([ordered]@{ id = 'd1'; type = 'DYNAMIC_TYPE_AV'; ts = (Get-Ts 12 20); title = 'Active dyn' })
     Write-SeatSnap -Mid '5002' -Ok $true -LastTs (Get-Ts 10 21) -LastTitle 'Idle dyn'
     Write-SeatSnap -Mid '5003' -Ok $true -LastTs $tMar -LastTitle 'Old dyn'
     Write-SeatSnap -Mid '5004' -Ok $true -LastTs 0 -LastTitle ''
-    Write-SeatSnap -Mid '5005' -Ok $false -LastTs 0 -LastTitle '' -Code -352 -Error 'API code -352 blocked'
+    Write-SeatSnap -Mid '5005' -Ok $false -LastTs 0 -LastTitle '' -Code -352 -ErrorText 'API code -352 blocked'
 
     Write-JsonlFile (Join-Path $seatWatch 'updates.jsonl') @(
         [ordered]@{ time = (Get-Ts 12 20); mid = 5001; up = 'ActiveUp'; bvid = 'BV1seat00001'; title = 'Post A'; created = (Get-Ts 12 20); play = 10; url = 'https://www.bilibili.com/video/BV1seat00001' }

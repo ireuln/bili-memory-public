@@ -35,18 +35,18 @@ following daily into plain local files, and never uploads anything:
 ## AI action entry points (distribution build)
 
 The release ships **without** `config.json` on purpose. Before the first AI use, either run
-`setup.ps1 -Yes -DataRoot <path>` once (writes `config.json` next to the scripts), or pass the
-data root explicitly per script: `ai-index.ps1` accepts `-DataRoot <path>` or `-ConfigFile <path>`;
-`actions.ps1` and `ai-setup.ps1` accept `-DataRootOverride <path>` (there is no `-DataRoot` /
+`scripts\setup.ps1 -Yes -DataRoot <path>` once (writes `config.json` in the install root, next to `B印象.exe` and `lib\paths.ps1`), or pass the
+data root explicitly per script: `scripts\ai\ai-index.ps1` accepts `-DataRoot <path>` or `-ConfigFile <path>`;
+`scripts\ai\actions.ps1` and `scripts\ai\ai-setup.ps1` accept `-DataRootOverride <path>` (there is no `-DataRoot` /
 `-ConfigFile` on those two). In `config.example.json`
 `AllowLogin` defaults to `false` and `DistributionMode` to `true`: anonymous reads work, but
 login-based collection stays off until the owner sets `AllowLogin=true` and restarts the tray.
 
-- `ai-index.ps1` — L0 manifest for AI consumers (schema `bili-ai-index/0.1`): sources, sizes,
-  freshness, presets, tools. No titles or comments. `.\ai-index.ps1 [-DataRoot <path>]`.
-- `actions.ps1` — the AI-triggered action entry; every call appends one line with
+- `scripts\ai\ai-index.ps1` — L0 manifest for AI consumers (schema `bili-ai-index/0.1`): sources, sizes,
+  freshness, presets, tools. No titles or comments. `.\scripts\ai\ai-index.ps1 [-DataRoot <path>]`.
+- `scripts\ai\actions.ps1` — the AI-triggered action entry; every call appends one line with
   `origin:"ai"` to `<DataRoot>\_ai\actions.jsonl` (use `-NoLog` for read-only tests):
-  - `-Action find -Query <text> [-Limit N] [-Online]` — local archive first via `query.ps1`;
+  - `-Action find -Query <text> [-Limit N] [-Online]` — local archive first via `scripts\query.ps1`;
     when the archive has no hit (or `-Online` is passed) it also queries Bilibili's public
     video search and appends `{"online":true,"items":[{bvid,title,author,duration,play}]}` to
     `output`. `ok:true` means the local query itself worked; if the local query fails the call
@@ -57,23 +57,23 @@ login-based collection stays off until the owner sets `AllowLogin=true` and rest
   - `-Action download -Bvid <BV...> [-Downloader <exe>]` — create `<DataRoot>\下载\<bvid>\meta.json`
     and optionally launch an external downloader; no downloader is bundled.
   - `-Action log -ActionName favorite|watch-later -Bvid <BV...>` — record an action done elsewhere.
-- `ai-setup.ps1` — probe installed players (dandanplay / mpv / potplayer) and write
-  `<DataRoot>\_ai\players.json` used by `actions.ps1 -Action play`.
-- Other read-only layers: `preset.ps1` (6 presets: fav-folder-audit, weekly-topics, up-profile,
-  collection-audit, special-follow-seat, delayed-revisit), `signals.ps1` (`bili-signals/0.1`),
-  `revisit.ps1` (delayed revisit queue), `eval.ps1` (`bili-eval/0.1`, offline rule-based).
+- `scripts\ai\ai-setup.ps1` — probe installed players (dandanplay / mpv / potplayer) and write
+  `<DataRoot>\_ai\players.json` used by `scripts\ai\actions.ps1 -Action play`.
+- Other read-only layers: `scripts\ai\preset.ps1` (6 presets: fav-folder-audit, weekly-topics, up-profile,
+  collection-audit, special-follow-seat, delayed-revisit), `scripts\ai\signals.ps1` (`bili-signals/0.1`),
+  `scripts\ai\revisit.ps1` (delayed revisit queue), `scripts\ai\eval.ps1` (`bili-eval/0.1`, offline rule-based).
 - Installer (unsigned, optional): `dist-update\B印象-Setup-0.1.2-local.exe`; portable zip is
   `dist\bili-memory-0.1.2-local.zip`.
 - Full Chinese guide: `docs\AI引导-观看动作-20261226.md`.
 
 ## Query it, do not re-parse it
 
-`query.ps1` is the supported read interface: local only, no browser, no network.
+`scripts\query.ps1` is the supported read interface: local only, no browser, no network.
 
 ```powershell
-.\query.ps1 -From 2026-10-01 -Source both -Json
-.\query.ps1 -Up <uploader> -Sort completion -Limit 20 -Table
-.\query.ps1 -Text <keyword> -Source both -Limit 20 -Table
+.\scripts\query.ps1 -From 2026-10-01 -Source both -Json
+.\scripts\query.ps1 -Up <uploader> -Sort completion -Limit 20 -Table
+.\scripts\query.ps1 -Text <keyword> -Source both -Limit 20 -Table
 ```
 
 `-Text` searches title, intro, uploader, partition and folder. The first run
@@ -101,7 +101,7 @@ Size is measured and reported, never enforced, never deleted. Format:
 
 ## Share payload (optional, offline)
 
-`share.ps1` renders `card.png` (2x, auto-trimmed), a self-contained `card.html`
+`scripts\ui\share.ps1` renders `card.png` (2x, auto-trimmed), a self-contained `card.html`
 (covers inlined as base64), `post.txt` and a documented `payload/` directory:
 `watch.jsonl`, `summary.json`, `manifest.json` (SHA256 per file) and `README.md`.
 It never posts anything -- publishing is the owner's decision. `-NoTitles`
@@ -110,7 +110,7 @@ payload never contains DMs, login state or cover images.
 
 ## DM reply drafts (local, never sent)
 
-`drafts.ps1 -Queue` reports who is waiting using session metadata only -- it never
+`scripts\ext\drafts.ps1 -Queue` reports who is waiting using session metadata only -- it never
 opens message text. `-Context -Talker <id>` exports exactly one conversation as
 `<id>.ctx.json` plus a readable `<id>.md`; `-Validate -Talker <id>` checks a hand-
 or model-written `<id>.reply.json` (schema 1, `text` within `max_chars`, no
@@ -119,7 +119,7 @@ never enters backups or share payloads.
 
 ## Building automation on top of this
 
-Read `docs/自动化接口.md` first. Short version: `query.ps1` is the only stable
+Read `docs/自动化接口.md` first. Short version: `scripts\query.ps1` is the only stable
 read interface (JSON envelope, `-Table`, or `-OutList` for a plain
 one-id-per-line list). Anything that changes external state -- downloading in
 bulk, sending replies, posting -- is deliberately **not** in this repo.
@@ -135,7 +135,7 @@ yourself, and keep them out of the scheduled tasks.
 `mcp/server.ps1` exposes the same read interface as three MCP tools
 (`bili_query`, `bili_report`, `bili_content_stats`) over stdio JSON-RPC. It is a
 transport, not a second implementation: arguments are whitelisted and passed to
-`query.ps1` / `report.ps1` with `powershell.exe -File`, and the child's stdout is
+`scripts\query.ps1` / `scripts\ops\report.ps1` with `powershell.exe -File`, and the child's stdout is
 returned verbatim on exit 0. It never writes into the data root: the only file it
 may create is the derived text index under `cache\` (disable with
 `BILI_MCP_NO_CACHE=1`), and the report is written to `%TEMP%` and deleted. Setup
@@ -160,9 +160,9 @@ including a before/after snapshot of the data root.
 ## Install (non-interactive friendly)
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Yes -DataRoot <path>
-powershell.exe ... -File .\collect.ps1 -Login          # the owner must scan the QR code in person
-powershell.exe ... -File .\run-task.ps1 -Mode history
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -Yes -DataRoot <path>
+powershell.exe ... -File .\scripts\collect.ps1 -Login          # the owner must scan the QR code in person
+powershell.exe ... -File .\scripts\run-task.ps1 -Mode history
 ```
 
 Never ask for SESSDATA or cookies; the design keeps credentials inside a dedicated browser profile.
@@ -171,4 +171,4 @@ Never ask for SESSDATA or cookies; the design keeps credentials inside a dedicat
 
 - `docs/` — additional Chinese documentation
 - `config.example.json` — every configurable path and label
-- `report.ps1 -Json` — summary statistics without touching the raw files
+- `scripts\ops\report.ps1 -Json` — summary statistics without touching the raw files

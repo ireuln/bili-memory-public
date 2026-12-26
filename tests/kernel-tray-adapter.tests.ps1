@@ -5,7 +5,7 @@
 $adapterRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $adapterRoot 'lib\kernel.ps1')
 . (Join-Path $adapterRoot 'lib\kernel-health.ps1')
-$trayPath = Join-Path $adapterRoot 'tray.ps1'
+$trayPath = Join-Path $adapterRoot 'scripts\tray.ps1'
 $trayText = [System.IO.File]::ReadAllText($trayPath, [System.Text.Encoding]::UTF8)
 $tokens = $null
 $parseErrors = $null

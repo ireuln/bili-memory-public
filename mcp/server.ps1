@@ -74,9 +74,10 @@ if ($env:BILI_ROOT) {
 }
 if (-not $script:Root) { $script:Root = Split-Path -Parent (Split-Path -Parent $PSCommandPath) }
 
-$script:QueryScript = Join-Path $script:Root 'query.ps1'
-$script:ReportScript = Join-Path $script:Root 'report.ps1'
-$script:SelftestScript = Join-Path $script:Root 'selftest.ps1'
+. (Join-Path $script:Root 'lib\paths.ps1')
+$script:QueryScript = Get-BiliScriptPath -Name 'query.ps1' -Root $script:Root
+$script:ReportScript = Get-BiliScriptPath -Name 'report.ps1' -Root $script:Root
+$script:SelftestScript = Get-BiliScriptPath -Name 'selftest.ps1' -Root $script:Root
 $script:PsExe = 'powershell.exe'
 if ($env:BILI_PS) { $script:PsExe = [string]$env:BILI_PS }
 $script:NoCache = ($env:BILI_MCP_NO_CACHE -eq '1')

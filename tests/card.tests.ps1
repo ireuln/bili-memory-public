@@ -10,7 +10,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 . (Join-Path $cardRoot 'lib\card.ps1')
 
-$trayFile = Join-Path $cardRoot 'tray.ps1'
+$trayFile = Join-Path $cardRoot 'scripts\tray.ps1'
 $cardFile = Join-Path $cardRoot 'lib\card.ps1'
 $trayText = [System.IO.File]::ReadAllText($trayFile, [System.Text.Encoding]::UTF8)
 $cardText = [System.IO.File]::ReadAllText($cardFile, [System.Text.Encoding]::UTF8)

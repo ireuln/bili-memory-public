@@ -40,7 +40,7 @@ class BiliMemoryLauncher
     [STAThread]
     static void Main()
     {
-        Root = AppDomain.CurrentDomain.BaseDirectory;
+        Root = AppPaths.InstallRoot();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
@@ -72,7 +72,7 @@ class BiliMemoryLauncher
             }
             UiNotice.Show("B印象 - 完整性检查", msg, NoticeKind.Warn);
             Log("integrity issues: " + string.Join("; ", bad.ToArray()));
-            if (!File.Exists(Path.Combine(Root, "tray.ps1")) || !File.Exists(Path.Combine(Root, "setup.ps1")))
+            if (!File.Exists(AppPaths.Script(Root, "tray.ps1")) || !File.Exists(AppPaths.Script(Root, "setup.ps1")))
             {
                 return;
             }
@@ -129,7 +129,7 @@ class BiliMemoryLauncher
     {
         try
         {
-            string script = Path.Combine(Root, "tray.ps1");
+            string script = AppPaths.Script(Root, "tray.ps1");
             if (!File.Exists(script)) { Log("missing tray.ps1"); return; }
 
             // 优先经计划任务拉起托盘：某些安全软件会把"未签名 exe 派生的子进程"
@@ -658,7 +658,7 @@ class BiliMemoryLauncher
 
                 lblStatus.Text = "注册托盘计划任务（B-Tray）...";
                 Application.DoEvents();
-                string reg = Path.Combine(Root, "register-task.ps1");
+                string reg = AppPaths.Script(Root, "register-task.ps1");
                 if (File.Exists(reg))
                 {
                     int rc = RunHidden(PsExe,
@@ -696,7 +696,7 @@ class BiliMemoryLauncher
         {
             try
             {
-                string collector = Path.Combine(Root, "collect.ps1");
+                string collector = AppPaths.Script(Root, "collect.ps1");
                 if (!File.Exists(collector)) { MessageBox.Show("collect.ps1 缺失，无法登录。", "B印象", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                 var psi = new ProcessStartInfo();
                 psi.FileName = PsExe;

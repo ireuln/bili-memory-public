@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -33,7 +33,7 @@ class UninstallForm : Form
     const int BarH = 68;
     const int WM_SETTINGCHANGE = 0x001A;
 
-    readonly string dir = AppDomain.CurrentDomain.BaseDirectory;
+    readonly string dir = AppPaths.InstallRoot();
     string dataRoot = "";
     List<string> archives = new List<string>();
     long archiveBytes = 0;
@@ -486,7 +486,7 @@ class UninstallForm : Form
         btnCancel.Enabled = false;
         log.Clear();
 
-        string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(dir, "uninstall.ps1") + "\" -Yes -NoPause";
+        string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + AppPaths.Script(dir, "uninstall.ps1") + "\" -Yes -NoPause";
         if (chkData.Checked) args += " -RemoveData";
         if (chkBackup.Checked) args += " -RemoveBackups";
 

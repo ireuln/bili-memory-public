@@ -313,7 +313,7 @@ Describe 'run-task completion handshake' {
     It 'writes an ok result for an isolated fake backup job' {
         $root = New-KTRoot
         try {
-            Copy-Item -LiteralPath (Join-Path $kernelRoot 'run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
+            Copy-Item -LiteralPath (Join-Path $kernelRoot 'scripts\run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
             [void][System.IO.Directory]::CreateDirectory((Join-Path $root 'lib'))
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\atomic-file.ps1') -Destination (Join-Path $root 'lib\atomic-file.ps1')
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\runlock.ps1') -Destination (Join-Path $root 'lib\runlock.ps1')
@@ -334,7 +334,7 @@ Describe 'run-task completion handshake' {
     It 'writes a fail result when the worker target exits nonzero' {
         $root = New-KTRoot
         try {
-            Copy-Item -LiteralPath (Join-Path $kernelRoot 'run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
+            Copy-Item -LiteralPath (Join-Path $kernelRoot 'scripts\run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
             [void][System.IO.Directory]::CreateDirectory((Join-Path $root 'lib'))
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\atomic-file.ps1') -Destination (Join-Path $root 'lib\atomic-file.ps1')
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\runlock.ps1') -Destination (Join-Path $root 'lib\runlock.ps1')
@@ -355,7 +355,7 @@ Describe 'run-task completion handshake' {
         $root = New-KTRoot
         $held = $null
         try {
-            Copy-Item -LiteralPath (Join-Path $kernelRoot 'run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
+            Copy-Item -LiteralPath (Join-Path $kernelRoot 'scripts\run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
             [void][System.IO.Directory]::CreateDirectory((Join-Path $root 'lib'))
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\atomic-file.ps1') -Destination (Join-Path $root 'lib\atomic-file.ps1')
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\runlock.ps1') -Destination (Join-Path $root 'lib\runlock.ps1')
@@ -377,7 +377,7 @@ Describe 'run-task completion handshake' {
     }
 
     It 'still keeps manual run-task invocations free of a kernel result requirement' {
-        $text = [System.IO.File]::ReadAllText((Join-Path $kernelRoot 'run-task.ps1'), [System.Text.Encoding]::UTF8)
+        $text = [System.IO.File]::ReadAllText((Join-Path $kernelRoot 'scripts\run-task.ps1'), [System.Text.Encoding]::UTF8)
         $text | Should Match '\[string\]\$KernelRunId = '''''
         $text | Should Match 'Write-KernelResult -State ''deferred'' -ExitCode 9'
         $text | Should Match 'Write-BiliJsonAtomic -Path \$script:KernelResultFile'
@@ -386,7 +386,7 @@ Describe 'run-task completion handshake' {
     It 'launches the isolated worker through the default launcher and reconciles its persisted result' {
         $root = New-KTRoot
         try {
-            Copy-Item -LiteralPath (Join-Path $kernelRoot 'run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
+            Copy-Item -LiteralPath (Join-Path $kernelRoot 'scripts\run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
             [void][System.IO.Directory]::CreateDirectory((Join-Path $root 'lib'))
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\atomic-file.ps1') -Destination (Join-Path $root 'lib\atomic-file.ps1')
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\runlock.ps1') -Destination (Join-Path $root 'lib\runlock.ps1')
@@ -834,7 +834,7 @@ Describe 'final hardening edges' {
     It 'marks status fail rather than green when kernel result acknowledgement fails' {
         $root = New-KTRoot
         try {
-            Copy-Item -LiteralPath (Join-Path $kernelRoot 'run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
+            Copy-Item -LiteralPath (Join-Path $kernelRoot 'scripts\run-task.ps1') -Destination (Join-Path $root 'run-task.ps1')
             [void][System.IO.Directory]::CreateDirectory((Join-Path $root 'lib'))
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\atomic-file.ps1') -Destination (Join-Path $root 'lib\atomic-file.ps1')
             Copy-Item -LiteralPath (Join-Path $kernelRoot 'lib\runlock.ps1') -Destination (Join-Path $root 'lib\runlock.ps1')

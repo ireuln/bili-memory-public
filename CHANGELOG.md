@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 仓库目录重构：脚本分组、安装根与脚本名映射（2026-12-26 18:15）
+
+- **根目录收敛**：40 个根 `.ps1` 全部移出根目录。`scripts\` 顶层保留 8 个核心入口（`collect.ps1`、`run-task.ps1`、`tray.ps1`、`settings-server.ps1`、`setup.ps1`、`uninstall.ps1`、`query.ps1`、`open-bimpression.ps1`）；`scripts\ai\` 放 `ai-index` / `actions` / `ai-setup` / `preset` / `signals` / `revisit` / `eval`；`scripts\ops\` 放备份恢复、计划任务、体检与报表；`scripts\ui\` 放 `share` / `gui-smoke` / `gui-uia` / `settings.html` / `settings.schema.json`；`scripts\ext\` 放 `fetch*` / `archive-articles` / `watch-*` / `content-write` / `drafts` / `articles.config.json`。构建脚本与 Inno Setup 源进 `build\`（含 `build\inno\`）；`.psscriptanalyzer.psd1` 放 `build\`。
+- **统一解析层**：新增 `lib\paths.ps1`，`Get-BiliScriptPath -Name <脚本名> -Root <仓库根>` 是脚本名→分组路径的唯一映射，并保留旧平铺布局回退（隔离测试夹具仍可用）。所有脚本用内联 bootstrap 从 `$PSCommandPath` 向上找 `lib\paths.ps1` 得到仓库根；`$Root` 仍表示仓库/安装根，`config.json`、`version.json`、`lib\`、`assets\`、`docs\` 位置不变。`lib\kernel.ps1` 的默认 runner、`tray.ps1`、`run-task.ps1`、`settings-server.ps1`、`register-task.ps1`、`selftest.ps1`、`open-bimpression.ps1` 等互调均改走映射；`content-write.ps1` 默认 `BiliRoot` 为仓库根。
+- **C# 启动器**：新增 `src\AppPaths.cs`（`InstallRoot()` / `Script(root,name)`）；`Launcher.cs`、`SettingsForm.cs`、`Uninstaller.cs` 统一解析安装根与脚本位置。`B印象.exe` 在安装根或 `bin\` 运行都定位到同一根；`build\build-exe.ps1` 默认输出 `bin\` 并同步更新根目录两份 exe。
+- **打包与安装器**：`build\build-release.ps1` 按映射复制白名单脚本、`scripts\ui\` 静态资源与 `lib\paths.ps1`，根目录不再输出任何脚本；`build\build-installer.ps1` 调用新的 `build\build-release.ps1` 与 `build\inno\B印象.iss`（相对路径已按 `build\inno\` 层级修正）。
+- **测试同步**：`tests\` 中脚本定位改到分组路径（`ai-index` / `signals` / `preset` / `eval` / `tray` / `settings-server` / `run-task` / `gui-smoke` / `gui-uia` 等）；`settings-insights` 夹具按 `scripts\` 树布置。另修两处测试工具健壮性：`tests\preset.tests.ps1` 不再把只读辅助参数命名为自动变量 `$Error`，预期失败子进程的 stderr 不再在 Stop 偏好下中断外层；`tools\regress.ps1` 运行子测试时局部用 `Continue` 合并 stderr，最终仍以子进程退出码与 Pester 计数判定。
+- **文档**：`README.md` 新增「源码目录」与调用示例；`README.en.md`、`llms.txt`、`docs\` 用户文档及脚本帮助文本全部改为分组路径；`llms.txt` 明确 `config.json` 在安装根（`B印象.exe` 与 `lib\paths.ps1` 旁）。`CHANGELOG.md` 历史条目的旧路径保留作历史记录。
+- **验证**：Windows PowerShell 5.1 下 `tools\regress.ps1 -WithGui` → check-encoding PASS、PSScriptAnalyzer（pwsh 7）errors=0 / warnings=315、selftest `OK: 25 check(s) passed`、Pester 3.4.0 **231/231**、gui-smoke PASS；`scripts\ui\gui-uia.ps1` 打开设置窗口成功，`bin\` 副本启动亦定位到安装根；`tools\check-secrets.ps1` → CLEAN；重建 `dist\bili-memory-0.1.2-local.zip` 约 6.66 MB / 189 文件 / 188 条 SHA 校验，`dist\bili-memory-0.1.2-local\scripts\ops\verify-files.ps1` → `OK: 188 file(s) match`；`dist-update\B印象-Setup-0.1.2-local.exe` 约 7.58 MB（未签名）。
+- **未做/限制**：未 commit/push；未改真实归档数据；`tools\content-writer-smoke.ps1` 在本机为 50/51，唯一失败是旧断言要求真实 `<DataRoot>\content` 不存在，而当前归档已有 2 个内容层条目（与本次目录重构无关，未删除该目录）。
+
 ### 分发版 0.1.2-local 收尾：AI 动作入口、播放器联动、安装器与干净 VM 实测（2026-12-26 17:00）
 
 - **分发模式**：`config.example.json` 默认 `AllowLogin=false` / `DistributionMode=true`（缺键时本地按 true/false 兼容）；`collect.ps1` 登录门控 exit 3；托盘分发模式隐藏评论监控菜单、禁用扫码登录；`settings-server.ps1` 路由前加 `$distMode` 守卫，`GET /api/config` 的 sections 不含 `watch`/`tools`，`POST /api/tool` 与 `/api/watch*` 返回 HTTP 403 `disabled in distribution mode`。

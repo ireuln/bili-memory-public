@@ -28,9 +28,10 @@ $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 if ($Root) { $Root = (Resolve-Path -LiteralPath $Root).Path }
 else { $Root = Split-Path -Parent (Split-Path -Parent $PSCommandPath) }
 
+. (Join-Path $Root 'lib\paths.ps1')
 $ServerPath = Join-Path $Root 'mcp\server.ps1'
-$QueryScript = Join-Path $Root 'query.ps1'
-$SelftestPath = Join-Path $Root 'selftest.ps1'
+$QueryScript = Get-BiliScriptPath -Name 'query.ps1' -Root $Root
+$SelftestPath = Get-BiliScriptPath -Name 'selftest.ps1' -Root $Root
 $PsExe = 'powershell.exe'
 
 $script:Pass = 0

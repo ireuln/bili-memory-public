@@ -47,8 +47,8 @@ $script:Dir = Split-Path -Parent $PSCommandPath
 $PsExe = 'powershell.exe'
 
 $BiliRoot = Split-Path -Parent $script:Dir
-$Writer = Join-Path $BiliRoot 'content-write.ps1'
-$Query = Join-Path $BiliRoot 'query.ps1'
+$Writer = Join-Path $BiliRoot 'scripts\ext\content-write.ps1'
+$Query = Join-Path $BiliRoot 'scripts\query.ps1'
 if (-not (Test-Path -LiteralPath $Query)) {
     Write-Host ('ERROR: query.ps1 not found above this script: ' + $BiliRoot)
     exit 1

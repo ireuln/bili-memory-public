@@ -17,6 +17,7 @@
 #>
 
 . (Join-Path $PSScriptRoot 'atomic-file.ps1')
+. (Join-Path $PSScriptRoot 'paths.ps1')
 
 function Get-BiliKernelJobDefinitions {
     return @(
@@ -486,7 +487,7 @@ function Stop-BiliKernelProcessTree {
 function Invoke-BiliKernelDefaultLauncher {
     param([string]$Root, [string]$Mode, [string]$RunId, [string]$ResultDir)
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $runner = Join-Path $Root 'run-task.ps1'
+    $runner = Get-BiliScriptPath -Name 'run-task.ps1' -Root $Root
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $ps
     $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $runner + '" -Mode ' + $Mode + ' -KernelRunId "' + $RunId + '" -KernelResultDir "' + $ResultDir + '"'

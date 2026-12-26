@@ -24,9 +24,13 @@ Describe 'settings read-only insights entry' {
     $queuePath = Join-Path $rvDir 'queue.json'
     $queueText = '{"schema":"bili-revisit-queue/0.1","entries":[]}'
     [IO.File]::WriteAllText($queuePath, $queueText, (New-Object System.Text.UTF8Encoding($false)))
-    foreach ($f in 'settings-server.ps1', 'settings.html', 'settings.schema.json', 'preset.ps1') {
-        Copy-Item -LiteralPath (Join-Path $proj $f) -Destination (Join-Path $root $f) -Force
+    New-Item -ItemType Directory -Path (Join-Path $root 'scripts\ui') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $root 'scripts\ai') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $proj 'scripts\settings-server.ps1') -Destination (Join-Path $root 'scripts\settings-server.ps1') -Force
+    foreach ($f in 'settings.html', 'settings.schema.json') {
+        Copy-Item -LiteralPath (Join-Path $proj ('scripts\ui\' + $f)) -Destination (Join-Path $root ('scripts\ui\' + $f)) -Force
     }
+    Copy-Item -LiteralPath (Join-Path $proj 'scripts\ai\preset.ps1') -Destination (Join-Path $root 'scripts\ai\preset.ps1') -Force
     Copy-Item -Path (Join-Path $proj 'lib\*.ps1') -Destination (Join-Path $root 'lib') -Force
     $dirs = 'History', 'Fav', 'Cover', 'Profile', 'Log', 'Follow', 'Dms', 'Share', 'Download', 'Heat', 'Detail', 'HdCover', 'Dynamic', 'Export', 'Watch', 'WatchUp'
     $dobj = [ordered]@{}
@@ -36,7 +40,7 @@ Describe 'settings read-only insights entry' {
     $queueHashBefore = (Get-FileHash -LiteralPath $queuePath -Algorithm SHA256).Hash
     $filesBefore = @(Get-ChildItem -LiteralPath $data -Recurse -File | ForEach-Object { $_.FullName } | Sort-Object)
 
-    $srv = Start-Process 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'settings-server.ps1'), '-Port', '0', '-NoBrowser', '-IdleMinutes', '2') -WindowStyle Hidden -PassThru
+    $srv = Start-Process 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'scripts\settings-server.ps1'), '-Port', '0', '-NoBrowser', '-IdleMinutes', '2') -WindowStyle Hidden -PassThru
     $sf = Join-Path $root 'settings-server.json'
     for ($i = 0; $i -lt 80 -and -not (Test-Path -LiteralPath $sf); $i++) { Start-Sleep -Milliseconds 250 }
     $stateOk = Test-Path -LiteralPath $sf
@@ -48,9 +52,9 @@ Describe 'settings read-only insights entry' {
 
     It 'parses and wires the insights page to the read-only endpoint' {
         $errs = $null
-        $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $proj 'settings-server.ps1'), [ref]$null, [ref]$errs)
+        $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $proj 'scripts\settings-server.ps1'), [ref]$null, [ref]$errs)
         @($errs).Count | Should Be 0
-        $html = [IO.File]::ReadAllText((Join-Path $proj 'settings.html'), [Text.Encoding]::UTF8)
+        $html = [IO.File]::ReadAllText((Join-Path $proj 'scripts\ui\settings.html'), [Text.Encoding]::UTF8)
         $html | Should Match 'data-sec="insights"'
         $html | Should Match "S\.section === 'insights'"
         $html | Should Match "api\('/api/preset\?id='"

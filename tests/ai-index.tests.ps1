@@ -8,7 +8,7 @@
 #>
 
 $root = Split-Path -Parent $PSScriptRoot
-$aiIndex = Join-Path $root 'ai-index.ps1'
+$aiIndex = Join-Path $root 'scripts\ai\ai-index.ps1'
 $tmp = Join-Path $env:TEMP ('bili-ai-index-' + [guid]::NewGuid().ToString('N'))
 $data = Join-Path $tmp 'data'
 $dHist = Join-Path $data 'hist'

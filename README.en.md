@@ -44,12 +44,12 @@ short English guide.
 
 The same code base ships in two modes: **local mode** (your own `config.json` explicitly enables the login state) and **distribution mode** (`AllowLogin=false`, `DistributionMode=true` by default — anonymous reads work; set `AllowLogin=true` and restart the tray to get the local feature set).
 
-- Installer: `dist-update\B印象-Setup-0.1.2-local.exe` (Inno Setup, unsigned) or the portable zip (`B印象.exe` / `setup.ps1`).
-- `ai-index.ps1` — L0 manifest for AI consumers (`bili-ai-index/0.1`): sources, sizes, freshness, presets, tools.
-- `actions.ps1` — AI-triggered actions: `find` (local watch-history titles first; `-Online` appends Bilibili public-search candidates), `open`, `play` (`-Player dandanplay|mpv|system`), `download` (writes `meta.json` only; no bundled downloader), `log`. Every call appends one line with `origin:"ai"` to `<DataRoot>\_ai\actions.jsonl`; `-NoLog` is a read-only test.
-- `ai-setup.ps1` — probe dandanplay / mpv / PotPlayer and write `<DataRoot>\_ai\players.json`. `actions.ps1 -Action play -Player dandanplay` maps a local file to the dandanplay library and loads it through its remote API (`127.0.0.1:808`).
-- `preset.ps1` (6 read-only presets), `signals.ps1` (behaviour signals L0–L4), `revisit.ps1` (delayed revisit queue), `eval.ps1` (offline rule-based scoring).
-- The release zip ships without `config.json`. Run `setup.ps1 -Yes -DataRoot <path>` first, or pass a data root explicitly: `ai-index.ps1 -DataRoot <path>` / `-ConfigFile <path>`; `actions.ps1` and `ai-setup.ps1` accept `-DataRootOverride <path>`.
+- Installer: `dist-update\B印象-Setup-0.1.2-local.exe` (Inno Setup, unsigned) or the portable zip (`B印象.exe` / `scripts\setup.ps1`).
+- `scripts\ai\ai-index.ps1` — L0 manifest for AI consumers (`bili-ai-index/0.1`): sources, sizes, freshness, presets, tools.
+- `scripts\ai\actions.ps1` — AI-triggered actions: `find` (local watch-history titles first; `-Online` appends Bilibili public-search candidates), `open`, `play` (`-Player dandanplay|mpv|system`), `download` (writes `meta.json` only; no bundled downloader), `log`. Every call appends one line with `origin:"ai"` to `<DataRoot>\_ai\actions.jsonl`; `-NoLog` is a read-only test.
+- `scripts\ai\ai-setup.ps1` — probe dandanplay / mpv / PotPlayer and write `<DataRoot>\_ai\players.json`. `scripts\ai\actions.ps1 -Action play -Player dandanplay` maps a local file to the dandanplay library and loads it through its remote API (`127.0.0.1:808`).
+- `scripts\ai\preset.ps1` (6 read-only presets), `scripts\ai\signals.ps1` (behaviour signals L0–L4), `scripts\ai\revisit.ps1` (delayed revisit queue), `scripts\ai\eval.ps1` (offline rule-based scoring).
+- The release zip ships without `config.json`. Run `scripts\setup.ps1 -Yes -DataRoot <path>` first, or pass a data root explicitly: `scripts\ai\ai-index.ps1 -DataRoot <path>` / `-ConfigFile <path>`; `scripts\ai\actions.ps1` and `scripts\ai\ai-setup.ps1` accept `-DataRootOverride <path>`.
 - Full Chinese guide: `docs\AI引导-观看动作-20261226.md`. Testing guide: `docs\独立测试引导-20261226.md`.
 
 ## English UI
@@ -86,12 +86,12 @@ Set `"UiLanguage": "en-US"` in `config.json`, or use *Advanced → UI language*.
 config.json            settings (UiLanguage lives here)
 settings.html          local settings UI (inline EN dictionary)
 settings.schema.json   single source of truth for settings
-settings-server.ps1    loopback-only HTTP server behind the tray
-tray.ps1               tray icon, menus, floating card, notifications
-collect.ps1            history / favorites / feed collector
-query.ps1 report.ps1   read-only query and report
-share.ps1              share card + paste-ready post text
-backup-package.ps1     encrypted archive
-doctor.ps1 selftest.ps1  health checks
+scripts\settings-server.ps1    loopback-only HTTP server behind the tray
+scripts\tray.ps1               tray icon, menus, floating card, notifications
+scripts\collect.ps1            history / favorites / feed collector
+scripts\query.ps1 scripts\ops\report.ps1   read-only query and report
+scripts\ui\share.ps1              share card + paste-ready post text
+scripts\ops\backup-package.ps1     encrypted archive
+scripts\ops\doctor.ps1 scripts\ops\selftest.ps1  health checks
 tools/regress.ps1      encoding + static analysis + self test (+ gui smoke)
 ```

@@ -11,7 +11,7 @@ $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 function New-RunTaskFixture {
     $dir = Join-Path $env:TEMP ('bili-runtask-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path (Join-Path $dir 'lib') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root 'run-task.ps1') -Destination (Join-Path $dir 'run-task.ps1')
+Copy-Item -LiteralPath (Join-Path $root 'scripts\run-task.ps1') -Destination (Join-Path $dir 'run-task.ps1')
     Copy-Item -LiteralPath (Join-Path $root 'lib\runlock.ps1') -Destination (Join-Path $dir 'lib\runlock.ps1')
     Copy-Item -LiteralPath (Join-Path $root 'lib\atomic-file.ps1') -Destination (Join-Path $dir 'lib\atomic-file.ps1')
     $data = Join-Path $dir 'data'
