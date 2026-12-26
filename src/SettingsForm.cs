@@ -42,7 +42,7 @@ class SettingsForm : Form
 
     public SettingsForm()
     {
-        root = AppDomain.CurrentDomain.BaseDirectory;
+        root = AppPaths.InstallRoot();
         Text = "B印象 - 功能与设置";
         Font = new Font("Microsoft YaHei UI", 10F);
         MinimumSize = new Size(820, 580);
@@ -538,7 +538,7 @@ class SettingsForm : Form
             @"System32\WindowsPowerShell\v1.0\powershell.exe");
         ProcessStartInfo psi = new ProcessStartInfo();
         psi.FileName = ps;
-        psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(root, script) + "\"";
+        psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + AppPaths.Script(root, script) + "\"";
         if (!string.IsNullOrEmpty(extra)) psi.Arguments += " " + extra;
         psi.WorkingDirectory = root;
         return psi;
@@ -546,7 +546,7 @@ class SettingsForm : Form
 
     void RunTask(string mode)
     {
-        if (!File.Exists(Path.Combine(root, "run-task.ps1"))) { Error("缺少 run-task.ps1，请重新解压或恢复隔离文件。"); return; }
+        if (!File.Exists(AppPaths.Script(root, "run-task.ps1"))) { Error("缺少 run-task.ps1，请重新解压或恢复隔离文件。"); return; }
         try
         {
             ProcessStartInfo psi = Psi("run-task.ps1", "-Mode " + mode);
@@ -560,7 +560,7 @@ class SettingsForm : Form
 
     void RunHidden(string script, string extra)
     {
-        if (!File.Exists(Path.Combine(root, script))) { Error("缺少 " + script + "，请重新解压或恢复隔离文件。"); return; }
+        if (!File.Exists(AppPaths.Script(root, script))) { Error("缺少 " + script + "，请重新解压或恢复隔离文件。"); return; }
         try
         {
             ProcessStartInfo psi = Psi(script, extra);
@@ -608,7 +608,7 @@ class SettingsForm : Form
 
     void RunCapture(string script, string extra)
     {
-        if (!File.Exists(Path.Combine(root, script))) { Error("缺少 " + script + "，请重新解压或恢复隔离文件。"); return; }
+        if (!File.Exists(AppPaths.Script(root, script))) { Error("缺少 " + script + "，请重新解压或恢复隔离文件。"); return; }
         try
         {
             ProcessStartInfo psi = Psi(script, extra);

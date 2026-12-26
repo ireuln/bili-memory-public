@@ -1,7 +1,5 @@
 # B-Impression (English)
 
-<p><a href="README.md">中文</a> · English (this page)</p>
-
 A local-first archive for your Bilibili watch history and favorites, with one
 feature the official product does not have: **invalid tracking**. Favorites die.
 In a real archive of about 14,000 favorites, roughly 15% were already gone. Every
@@ -10,14 +8,6 @@ becomes a list you can search instead of a memory you lose.
 
 The full Chinese documentation is in [README.md](README.md). This page is the
 short English guide.
-
-## Get started in three steps
-
-1. Download the latest release from [Releases](https://github.com/ireuln/bili-memory-public/releases) and unzip it (Windows 10/11, nothing to install).
-2. Run `B印象.exe`, pick a data folder (the disk with the most free space is the default).
-3. Right-click the tray icon → **Sign in with QR code**, then scan it with the Bilibili app on your phone.
-
-After that, click **Collect watch history now** in the tray and you have a first archive in minutes.
 
 ## What you need
 
@@ -50,33 +40,37 @@ After that, click **Collect watch history now** in the tray and you have a first
 5. **Back up** under *Share & backup*: fill the targets and build one archive
    manually before relying on the schedule.
 
+## Distribution build and AI entry points (0.1.2)
+
+The same code base ships in two modes: **local mode** (your own `config.json` explicitly enables the login state) and **distribution mode** (`AllowLogin=false`, `DistributionMode=true` by default — anonymous reads work; set `AllowLogin=true` and restart the tray to get the local feature set).
+
+- Installer: `dist-update\B印象-Setup-0.1.2-local.exe` (Inno Setup, unsigned) or the portable zip (`B印象.exe` / `scripts\setup.ps1`).
+- `scripts\ai\ai-index.ps1` — L0 manifest for AI consumers (`bili-ai-index/0.1`): sources, sizes, freshness, presets, tools.
+- `scripts\ai\actions.ps1` — AI-triggered actions: `find` (local watch-history titles first; `-Online` appends Bilibili public-search candidates), `open`, `play` (`-Player dandanplay|mpv|system`), `download` (writes `meta.json` only; no bundled downloader), `log`. Every call appends one line with `origin:"ai"` to `<DataRoot>\_ai\actions.jsonl`; `-NoLog` is a read-only test.
+- `scripts\ai\ai-setup.ps1` — probe dandanplay / mpv / PotPlayer and write `<DataRoot>\_ai\players.json`. `scripts\ai\actions.ps1 -Action play -Player dandanplay` maps a local file to the dandanplay library and loads it through its remote API (`127.0.0.1:808`).
+- `scripts\ai\preset.ps1` (6 read-only presets), `scripts\ai\signals.ps1` (behaviour signals L0–L4), `scripts\ai\revisit.ps1` (delayed revisit queue), `scripts\ai\eval.ps1` (offline rule-based scoring).
+- The release zip ships without `config.json`. Run `scripts\setup.ps1 -Yes -DataRoot <path>` first, or pass a data root explicitly: `scripts\ai\ai-index.ps1 -DataRoot <path>` / `-ConfigFile <path>`; `scripts\ai\actions.ps1` and `scripts\ai\ai-setup.ps1` accept `-DataRootOverride <path>`.
+- Full Chinese guide: `docs\AI引导-观看动作-20261226.md`. Testing guide: `docs\独立测试引导-20261226.md`.
+
 ## English UI
 
-Set `"UiLanguage": "en-US"` in `config.json` (or pick it in the setup window).
+Set `"UiLanguage": "en-US"` in `config.json`, or use *Advanced → UI language*.
 
-- Tray menu, notices, share cards, and the paste-ready post text switch to English.
+- Tray menu, notices, the settings page, share cards, and the paste-ready post
+  text switch to English.
 - Data paths, folder names, video titles, and uploader names stay as-is — they
   are your data, not interface copy.
-- Strings live in `lang/en-US.json`; a missing key falls back to Chinese, so the
-  tool never shows a blank or throws. The native setup/settings window is
-  Chinese-only for now.
+- The translation lives in an inline dictionary in `settings.html` plus
+  `lang/en-US.json`; any missing string falls back to Chinese, so the page never
+  shows a blank or throws.
 
-## Risks and boundaries (read this once)
+## Risks (read once)
 
-- **Platform terms**: the Bilibili user agreement (4.2.11) forbids obtaining platform data with scripts or automated programs; it has no "my own data" exception. This project claims no written permission and provides no way to bypass platform rules — whether to use it is your call.
-- **Account**: it uses the web client endpoints, not an open API. Higher frequency means rate limits, temporary blocks, or a lost session; endpoints can change at any time.
-- **Privacy**: a watch history can reveal political leanings, emotions, and health. Data is written locally and never uploaded. The login-state folder is equivalent to your account — never copy, upload, or share it.
-- **Antivirus false positives**: unsigned executables may be blocked by Huorong/Defender (especially `start.cmd` and hidden PowerShell). Restore from quarantine and trust the tool folder; never disable global protection.
-- **Credentials**: do not paste cookies, SESSDATA, or the login-state folder into issues, chats, or someone else's AI. Public = leaked; rotate immediately.
-- **Official releases only**: download from this repository's Releases page. Re-packaged forks cannot be verified.
-
-## Feedback
-
-Testing, feature requests, bug reports, and usage questions are welcome — this is an early tool and real accounts hit edge cases the author cannot predict.
-
-- **Bugs / requests**: open an [issue](https://github.com/ireuln/bili-memory-public/issues). Include the version, Windows build, and steps. Never paste cookies / SESSDATA / the login-state folder / logs with real titles or uids (see [SECURITY.md](SECURITY.md)).
-- **Out of scope (will not be implemented)**: downloading videos, bypassing rate limits / membership / paywalls, scraping other people's data, account trading, automation abuse, or anything that fights the platform.
-- **PRs**: welcome; open an issue first so we can agree on the scope.
+| | Risk | What you should know |
+|---|---|---|
+| red | **Account** | Uses the web client endpoints, not an open API. Higher frequency means rate limits, temporary blocks, or a lost session. Endpoints can change at any time. |
+| red | **Privacy** | A watch history can reveal political leanings, emotions, and health. Data is written locally and never uploaded. |
+| orange | **Sharing** | Cards and archives are generated locally; *you* decide whether to publish them. Covers and titles are not yours to redistribute. |
 
 ## Limits
 
@@ -90,11 +84,14 @@ Testing, feature requests, bug reports, and usage questions are welcome — this
 
 ```
 config.json            settings (UiLanguage lives here)
-tray.ps1               tray icon, menus, floating card, notifications
-collect.ps1            history / favorites / feed collector
-query.ps1 report.ps1   read-only query and report
-share.ps1              share card + paste-ready post text
-backup-package.ps1     archive (ZIP by default, 7z with -Encrypt)
-selftest.ps1           read-only install check
-tools/regress.ps1      encoding + static analysis + self test
+settings.html          local settings UI (inline EN dictionary)
+settings.schema.json   single source of truth for settings
+scripts\settings-server.ps1    loopback-only HTTP server behind the tray
+scripts\tray.ps1               tray icon, menus, floating card, notifications
+scripts\collect.ps1            history / favorites / feed collector
+scripts\query.ps1 scripts\ops\report.ps1   read-only query and report
+scripts\ui\share.ps1              share card + paste-ready post text
+scripts\ops\backup-package.ps1     encrypted archive
+scripts\ops\doctor.ps1 scripts\ops\selftest.ps1  health checks
+tools/regress.ps1      encoding + static analysis + self test (+ gui smoke)
 ```

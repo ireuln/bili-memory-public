@@ -13,18 +13,9 @@
 
 | 文件 | 是哪个功能的输出 |
 |---|---|
-| `card.png` | `share.ps1` 生成的回顾卡片（`card.html` 的 PNG 版） |
-| `query.png` | `query.ps1 -Table` 的控制台输出 |
-| `report.png` | `report.ps1` 生成的 Markdown 报告（渲染后） |
-
-## 程序界面（`gui-*.png`）
-
-`gui-setup.png`、`gui-settings.png`、`gui-uninstall.png` 是 GUI 截图，原则同上：
-
-- 跑在**临时安装目录 + 临时 DataRoot** 里（空数据或合成数据），不是任何人的真实归档；
-- 路径一律换成示意值；
-- 窗口用不抢焦点的方式截图，没有把桌面或其它程序带进去。
-
+| `card.png` | `scripts\ui\share.ps1` 生成的回顾卡片（`card.html` 的 PNG 版） |
+| `query.png` | `scripts\query.ps1 -Table` 的控制台输出 |
+| `report.png` | `scripts\ops\report.ps1` 生成的 Markdown 报告（渲染后） |
 
 ## 为什么不用真实截图
 
@@ -32,4 +23,4 @@
 
 ## 想重新生成
 
-临时脚本没有进仓库（它们含中文，违反本项目的纯 ASCII 约定）。复现方式：造一份同样结构的 `观看记录\*.jsonl` 与 `收藏备份\收藏总表.jsonl`，指向一个临时 `DataRoot`，再跑一遍 `share.ps1` / `query.ps1` / `report.ps1` 即可。
+临时脚本没有进仓库（它们含中文，违反本项目的纯 ASCII 约定）。复现方式：造一份同样结构的 `观看记录\*.jsonl` 与 `收藏备份\收藏总表.jsonl`，指向一个临时 `DataRoot`，再跑一遍 `scripts\ui\share.ps1` / `scripts\query.ps1` / `scripts\ops\report.ps1` 即可。
