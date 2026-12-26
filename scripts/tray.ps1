@@ -635,7 +635,7 @@ function Start-ScriptVisible {
 . (Join-Path $Root 'lib\card.ps1')
 
 function Get-SoundMode {
-    # Mirrors src\UiNotice.cs: soft = our own low chime, system = stock
+    # Mirrors build\src\UiNotice.cs: soft = our own low chime, system = stock
     # MessageBox with its built-in chime, off = silent.
     # Re-read the file every time: the tray lives for days and the setting must
     # take effect without restarting it.

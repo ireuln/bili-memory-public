@@ -60,7 +60,7 @@ Write-Host "[1/6] staging repo -> $t"
 # --- stage only what the tray needs (no .git, no login state, no dist) ----
 Get-ChildItem $Repo -File | Where-Object { $_.Extension -in '.cmd', '.exe' } |
     Copy-Item -Destination $t -Force
-foreach ($d in 'scripts', 'share', 'assets', 'lib', 'lang', 'tools') {
+foreach ($d in 'scripts', 'assets', 'lib', 'tools') {
     $sd = Join-Path $Repo $d
     if (Test-Path $sd) { Copy-Item $sd (Join-Path $t $d) -Recurse -Force }
 }

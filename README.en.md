@@ -61,7 +61,7 @@ Set `"UiLanguage": "en-US"` in `config.json`, or use *Advanced → UI language*.
 - Data paths, folder names, video titles, and uploader names stay as-is — they
   are your data, not interface copy.
 - The translation lives in an inline dictionary in `settings.html` plus
-  `lang/en-US.json`; any missing string falls back to Chinese, so the page never
+  `assets/lang/en-US.json`; any missing string falls back to Chinese, so the page never
   shows a blank or throws.
 
 ## Risks (read once)
@@ -80,18 +80,19 @@ Set `"UiLanguage": "en-US"` in `config.json`, or use *Advanced → UI language*.
   history, favorites, and follows require a signed-in session.
 - Windows-only by design. No cloud, no account system of its own, no telemetry.
 
-## Files
+## Repository map
 
-```
-config.json            settings (UiLanguage lives here)
-settings.html          local settings UI (inline EN dictionary)
-settings.schema.json   single source of truth for settings
-scripts\settings-server.ps1    loopback-only HTTP server behind the tray
-scripts\tray.ps1               tray icon, menus, floating card, notifications
-scripts\collect.ps1            history / favorites / feed collector
-scripts\query.ps1 scripts\ops\report.ps1   read-only query and report
-scripts\ui\share.ps1              share card + paste-ready post text
-scripts\ops\backup-package.ps1     encrypted archive
-scripts\ops\doctor.ps1 scripts\ops\selftest.ps1  health checks
-tools/regress.ps1      encoding + static analysis + self test (+ gui smoke)
-```
+The root holds docs, example config, version metadata and the two Windows launchers (`B印象.exe` for tray / settings / first-run wizard, `B印象-卸载.exe` for uninstall). Every top-level directory has its own short `README.md`.
+
+| Directory | What it is for |
+|---|---|
+| [`scripts/`](scripts/README.md) | Runnable PowerShell entry points: top-level `collect` / `run-task` / `tray` / `settings-server` / `setup` / `uninstall` / `query` / `open-bimpression`, plus `ai/` (read-only AI presets and actions), `ops/` (backup, restore, checks), `ui/` (settings page, share card, GUI smoke) and `ext/` (extension-side collection). |
+| [`lib/`](lib/README.md) | Shared PowerShell helpers only: path map, atomic writes, locks, scheduler kernel, card painting, revisit diff, UI language packs. |
+| [`assets/`](assets/README.md) | Shipped static resources: icon and cover, notification chime, `lang/` (zh-CN, en-US) and `share/` (card, post and backup-readme templates). |
+| [`build/`](build/README.md) | Launcher sources in `src/` (C#), `build-exe.ps1`, `build-release.ps1`, `build-installer.ps1`, `inno/` and the PSScriptAnalyzer settings. |
+| [`docs/`](docs/README.md) | Product and developer documentation; start at [`docs/README.md`](docs/README.md). |
+| [`tests/`](tests/README.md) | Windows PowerShell 5.1 Pester 3.4 tests and fixtures (`tests\run.ps1`, 231 tests). |
+| [`tools/`](tools/README.md) | Maintenance helpers: `regress.ps1`, encoding / secret scans, redacted diagnostics, first-run e2e, screenshot experiments. |
+| [`mcp/`](mcp/README.md) | Read-only MCP stdio server for AI clients (`server.ps1`, three tools) and its smoke test; not shipped in the release archive. |
+
+Day-to-day files: `config.json` (your settings, never shipped), `B印象.exe` and `B印象-卸载.exe` (built into the root by `build\build-exe.ps1`, the only copies), `scripts\ui\settings.html` and `settings.schema.json` (settings UI), `scripts\settings-server.ps1` (loopback HTTP server behind the tray), `scripts\tray.ps1` (tray icon, menus, floating card, notifications), `scripts\collect.ps1` (history / favorites / feed collector), `scripts\query.ps1` and `scripts\ops\report.ps1` (read-only query and report), `scripts\ui\share.ps1` (share card and paste-ready post text), `scripts\ops\backup-package.ps1` (portable archive backup), `scripts\ops\doctor.ps1` and `scripts\ops\selftest.ps1` (health checks), `scripts\ops\verify-files.ps1` (SHA256 check of a release), `tools\regress.ps1` (encoding + static analysis + self test + Pester).

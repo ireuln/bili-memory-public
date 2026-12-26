@@ -129,9 +129,17 @@ foreach ($f in @('settings.html', 'settings.schema.json')) {
     }
 }
 
-foreach ($dir in @('lang', 'lib', 'tools', 'assets')) {
+foreach ($dir in @('lib', 'tools', 'assets')) {
     $src = Join-Path $Root $dir
     if (Test-Path $src) { Copy-Item $src (Join-Path $OutDir $dir) -Recurse -Force }
+}
+# tools\shots holds local screenshots of the real archive UI (titles, covers,
+# folder names; .gitignore'd on purpose). The rest of tools\ is copied wholesale,
+# so drop that folder explicitly before anything is summed or zipped.
+$shotsDir = Join-Path $OutDir 'tools\shots'
+if (Test-Path -LiteralPath $shotsDir) {
+    Remove-Item -LiteralPath $shotsDir -Recurse -Force
+    Write-Host 'excluded: tools\shots (local screenshots never ship)'
 }
 
 # Docs are also a whitelist (docs/release-include.txt). The demo folder is
@@ -153,15 +161,14 @@ if (Test-Path $docsList) {
     Copy-Item $docsSrc (Join-Path $OutDir 'docs') -Recurse -Force
 }
 
-# Thin GUI launchers (C# wrappers around start.cmd / uninstall.ps1).
+# Thin GUI launchers (build\src\Launcher.cs / Uninstaller.cs): build-exe.ps1
+# writes them into the repository root, which is their only home. Ship those
+# files from there.
 $exeBuilder = Get-BiliScriptPath -Name 'build-exe.ps1' -Root $Root
 if (Test-Path $exeBuilder) {
     try { & $exeBuilder } catch { Write-Host ('EXE build skipped: ' + $_.Exception.Message) -ForegroundColor Yellow }
 }
-$binDir = Join-Path $Root 'bin'
-if (Test-Path $binDir) {
-    Get-ChildItem $binDir -Filter '*.exe' -File | Copy-Item -Destination $OutDir -Force
-}
+Get-ChildItem -LiteralPath $Root -Filter '*.exe' -File | Copy-Item -Destination $OutDir -Force
 
 $commit = 'unknown'
 $gitExe = ''

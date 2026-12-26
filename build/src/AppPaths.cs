@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 
 // Single place that knows where the grouped PowerShell scripts live.
-// The launchers may sit in the install root or in bin\; both resolve to the
-// install root that owns lib\paths.ps1, config.json and version.json.
+// The launchers sit in the install root that owns lib\paths.ps1, config.json
+// and version.json. InstallRoot() still accepts a launcher one folder down.
 static class AppPaths
 {
     static readonly Dictionary<string, string> Scripts = BuildMap();

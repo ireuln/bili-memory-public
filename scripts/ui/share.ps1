@@ -34,7 +34,7 @@
   images. Titles are included by default; -NoTitles redacts them.
 
   NOTE: pure ASCII on purpose. All Chinese text lives in config.json or in
-  share\*.html / *.txt / *.md templates; PS 5.1 decodes BOM-less .ps1 as GBK.
+  assets\share\*.html / *.txt / *.md templates; PS 5.1 decodes BOM-less .ps1 as GBK.
 #>
 [CmdletBinding()]
 param(
@@ -588,7 +588,7 @@ $cardData = [ordered]@{
 $cardJson = ($cardData | ConvertTo-Json -Depth 6 -Compress)
 # A "<" inside a title would otherwise close the inline <script> early.
 $cardJson = $cardJson.Replace('<', '\u003c')
-$cardTpl = Join-Path $Root 'share\card.html'
+$cardTpl = Join-Path $Root 'assets\share\card.html'
 $cardHtml = [System.IO.File]::ReadAllText($cardTpl, [System.Text.Encoding]::UTF8).Replace('{{CARD_DATA}}', $cardJson)
 
 # ---------------------------------------------------------------- build post text
@@ -624,7 +624,7 @@ if (($SelSections -contains 'highlight') -and $hl) {
 }
 
 $postTplName = if ($uiLang -eq 'en-US') { 'post.en.txt' } else { 'post.txt' }
-$postTpl = Join-Path $Root ('share\' + $postTplName)
+$postTpl = Join-Path $Root ('assets\share\' + $postTplName)
 $postMap = @{
     PERIOD      = $periodText
     DAYS        = $dayCount
@@ -781,7 +781,7 @@ if (-not $OnlyCard) {
     [System.IO.File]::WriteAllText($summaryPath, ($summary | ConvertTo-Json -Depth 5), $Utf8NoBom)
     [void]$written.Add($summaryPath)
 
-    $readmeTpl = Join-Path $Root 'share\pack-readme.md'
+    $readmeTpl = Join-Path $Root 'assets\share\pack-readme.md'
     $readmeText = Fill ([System.IO.File]::ReadAllText($readmeTpl, [System.Text.Encoding]::UTF8)) @{
         PERIOD = $periodText
         GENERATED = $genText
