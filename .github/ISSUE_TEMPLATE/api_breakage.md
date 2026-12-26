@@ -14,7 +14,7 @@ labels: api
 
 **接口返回了什么**
 
-用 `collect.ps1 -Probe "<完整 URL>"` 抓到的响应（脱敏后）：
+用 `scripts\collect.ps1 -Probe "<完整 URL>"` 抓到的响应（脱敏后）：
 
 ```json
 
