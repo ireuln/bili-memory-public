@@ -153,15 +153,14 @@ if (Test-Path $docsList) {
     Copy-Item $docsSrc (Join-Path $OutDir 'docs') -Recurse -Force
 }
 
-# Thin GUI launchers (C# wrappers around start.cmd / uninstall.ps1).
+# Thin GUI launchers (build\src\Launcher.cs / Uninstaller.cs): build-exe.ps1
+# writes them into the repository root, which is their only home. Ship those
+# files from there.
 $exeBuilder = Get-BiliScriptPath -Name 'build-exe.ps1' -Root $Root
 if (Test-Path $exeBuilder) {
     try { & $exeBuilder } catch { Write-Host ('EXE build skipped: ' + $_.Exception.Message) -ForegroundColor Yellow }
 }
-$binDir = Join-Path $Root 'bin'
-if (Test-Path $binDir) {
-    Get-ChildItem $binDir -Filter '*.exe' -File | Copy-Item -Destination $OutDir -Force
-}
+Get-ChildItem -LiteralPath $Root -Filter '*.exe' -File | Copy-Item -Destination $OutDir -Force
 
 $commit = 'unknown'
 $gitExe = ''

@@ -169,7 +169,6 @@ if ($cfg.PSObject.Properties['Automation']) {
 # points: this script is ASCII-only on purpose (see the encoding note above).
 $appName = [string][char]0x5370 + [string][char]0x8C61
 $exePath = Join-Path $Root ('B' + $appName + '.exe')
-if (-not (Test-Path $exePath)) { $exePath = Join-Path $Root ('bin\B' + $appName + '.exe') }
 if (Test-Path $exePath) { $shortcutTarget = $exePath } else { $shortcutTarget = Join-Path $Root 'start.cmd' }
 
 function New-ProgramShortcut {

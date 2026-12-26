@@ -2,10 +2,12 @@
 <#
   Build the two thin GUI launchers:
 
-    bin\B印象.exe          runs start.cmd
-    bin\B印象-卸载.exe     runs uninstall.ps1
+    B印象.exe          tray, settings window, first-run wizard (Launcher.cs)
+    B印象-卸载.exe     uninstaller (Uninstaller.cs)
 
-  They are tiny C# wrappers (source in build\src\), not a reimplementation of the
+  Both are written into the repository root, their only home; -OutDir is for
+  local experiments only. They are tiny C# wrappers (source in build\src\),
+  not a reimplementation of the
   tool. Unsigned; SmartScreen/antivirus may warn on first run.
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build\build-exe.ps1
@@ -38,7 +40,7 @@ $__biliPathsFile = Join-Path $Root 'lib\paths.ps1'
 if (Test-Path -LiteralPath $__biliPathsFile) { . $__biliPathsFile } else {
     function Get-BiliScriptPath { param([string]$Name, [string]$Root = '') if (-not $Root) { $Root = $script:Root }; Join-Path $Root $Name }
 }
-if (-not $OutDir) { $OutDir = Join-Path $Root 'bin' }
+if (-not $OutDir) { $OutDir = $Root }
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force -Path $OutDir | Out-Null }
 
 $csc = ''
@@ -65,12 +67,9 @@ if ($LASTEXITCODE -ne 0) { throw ('uninstaller compile failed: ' + $LASTEXITCODE
 Move-Item -LiteralPath $tmpLauncher -Destination (Join-Path $OutDir $launcherName) -Force
 Move-Item -LiteralPath $tmpUninstall -Destination (Join-Path $OutDir $uninstallName) -Force
 
-# The install-root copies are the ones users double-click; bin\ keeps the build
-# output. Both resolve the same install root through build\src\AppPaths.cs.
-if ([System.IO.Path]::GetFullPath($OutDir).TrimEnd('\') -ne [System.IO.Path]::GetFullPath($Root).TrimEnd('\')) {
-    Copy-Item -LiteralPath (Join-Path $OutDir $launcherName) -Destination (Join-Path $Root $launcherName) -Force
-    Copy-Item -LiteralPath (Join-Path $OutDir $uninstallName) -Destination (Join-Path $Root $uninstallName) -Force
-}
+# The repository root is the only home of the launchers: users double-click
+# them there and build-release.ps1 ships them from there. Both resolve the
+# install root through build\src\AppPaths.cs.
 
 Write-Host ('built: ' + (Join-Path $OutDir $launcherName))
 Write-Host ('built: ' + (Join-Path $OutDir $uninstallName))
