@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 第二轮可读性整理：顶层减层、仓库地图与发布包排除本地截图（2026-12-26 19:05）
+
+- **顶层减层**：删除与根重复的 `bin\`（两份 exe 与根字节相同）；`src\` 的 7 个 C# 文件并入 `build\src\`；`lang\`（zh-CN / en-US）与 `share\`（`card.html`、`post.txt`、`post.en.txt`、`pack-readme.md`）并入 `assets\`。根目录只保留两个启动器、文档与版本/示例配置。
+- **启动器与构建**：`build\build-exe.ps1` 默认输出仓库根（`-OutDir` 仅本地试验），不再维护 `bin\` 副本；`build\build-release.ps1` 从根复制启动器；`scripts\setup.ps1` 去掉 `bin\` 回退；`build\src\AppPaths.cs` 更新注释（`InstallRoot()` 逻辑不变）；启动器与卸载器重建。`build\build-installer.ps1` 与 `build\inno\B印象.iss` 无需改动：staging 结构与 `assets\app.ico` 的相对路径未变，安装器改为从修复后的 staging 重新编译。
+- **引用同步**：`lib\ui-lang.ps1` 读 `assets\lang\<lang>.json`；`scripts\ui\share.ps1` 的三个模板路径改到 `assets\share\`；`scripts\ui\gui-smoke.ps1` / `gui-uia.ps1` 暂存目录列表去掉 `share`、`lang`；`lib\card.ps1`、`scripts\tray.ps1` 的源码镜像注释改指 `build\src\`；`docs\自动化接口.md`、`docs\AI-交接说明.md`、`docs\功能清单.md` 与 `README.en.md` 同步。`llms.txt`、`inno` 与 `tests\` 经核对无需改动（无旧路径引用）。
+- **文档**：根 `README.md` 以「仓库地图」表替代旧源码目录树；`README.en.md` 增加 Repository map；`scripts/`、`lib/`、`assets/`、`build/`、`docs/`、`tests/`、`tools/`、`mcp/` 各加短 `README.md`。原 `docs\README.md` 本地维护索引保留为 `docs\维护索引-本地.md`（未入库），新的 `docs\README.md` 是公开文档索引。
+- **隐私修复（发布阻断）**：`build\build-release.ps1` 整目录复制 `tools\` 时把 `.gitignore` 排除的 `tools\shots\`（76 个本地真实界面截图，5,281,433 字节，含真实标题/封面/收藏夹名）带进了发布包；上一轮已发布的 zip 与安装器均含这 76 张截图（旧 zip 189 条目含 `tools\shots\` 76 条；旧安装器隔离解包 191 文件、含 76 张截图）。现改为复制后在发布暂存目录显式删除 `tools\shots\`，再生成 `SHA256SUMS.txt` 与 zip；安装器从同一 staging 编译。公开 git 树与全部历史从未包含 `tools\shots`（`git rev-list --objects --all` 0 命中）。旧资产在覆盖前各被下载 2 次（GitHub API 2026-12-26 18:50 查询），已发生的下载无法撤回；同名资产覆盖后新下载不再含截图。本地 `tools\shots\` 保留未删，由维护者另行处置。
+- **验证（Windows PowerShell 5.1）**：`tools\regress.ps1 -WithGui` → check-encoding PASS、PSScriptAnalyzer（pwsh 7）errors=0 / warnings=315、selftest 25、Pester 3.4.0 **231 passed / 0 failed / 0 skipped**、gui-smoke PASS；`tools\check-secrets.ps1 -Staged` CLEAN。zip：120 文件 / 119 条 SHA，干净目录解压后 `scripts\ops\verify-files.ps1` → `OK: 119 file(s) match`，解压内容与 staging 哈希清单 0 差异，无 `tools\shots`，图像/图标仅 9 个（扩展图标 4、docs/demo 3、assets 2）。安装器（未签名）：隔离临时目录静默安装 exit 0，解包 122 文件（含 unins000.exe / unins000.dat），`tools\shots` 不存在、泄漏名 0 命中、安装日志无 shots 提及，除卸载器外的 119 个文件与 staging 哈希 0 差异；卸载后临时目录、卸载键与进程均清理。
+- **提交与发布**：按目录拆分 scoped 提交（`refactor(assets)` ×2、`refactor(build)`、`build(launchers)`、`fix(build)`、`docs(readme)`、`build(launchers)` 重建、`docs(changelog)`）；私有 `origin/main` 推送后，公开 `main` 以 merge 保留私有历史并 fast-forward 同步；GitHub Release [v0.1.2-local](https://github.com/ireuln/bili-memory-public/releases/tag/v0.1.2-local) 的 zip 与安装器资产同名覆盖更新。最终 zip 与安装器的大小、SHA-256 记录在 Release 说明与本地 `CURRENT.md`。
+
 ### 仓库目录重构：脚本分组、安装根与脚本名映射（2026-12-26 18:15）
 
 - **根目录收敛**：40 个根 `.ps1` 全部移出根目录。`scripts\` 顶层保留 8 个核心入口（`collect.ps1`、`run-task.ps1`、`tray.ps1`、`settings-server.ps1`、`setup.ps1`、`uninstall.ps1`、`query.ps1`、`open-bimpression.ps1`）；`scripts\ai\` 放 `ai-index` / `actions` / `ai-setup` / `preset` / `signals` / `revisit` / `eval`；`scripts\ops\` 放备份恢复、计划任务、体检与报表；`scripts\ui\` 放 `share` / `gui-smoke` / `gui-uia` / `settings.html` / `settings.schema.json`；`scripts\ext\` 放 `fetch*` / `archive-articles` / `watch-*` / `content-write` / `drafts` / `articles.config.json`。构建脚本与 Inno Setup 源进 `build\`（含 `build\inno\`）；`.psscriptanalyzer.psd1` 放 `build\`。
