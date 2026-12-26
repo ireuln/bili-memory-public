@@ -16,13 +16,7 @@
     "menuHelp": "打开帮助文档",
     "menuSettings": "详细功能与设置",
     "menuUpdate": "检查更新",
-    "menuExit": "退出",
-    "menuData": "数据速览",
-    "menuSettingsGroup": "设置",
-    "popupTitle": "数据速览",
-    "popupEmpty": "还没有数据，先采集一次",
-    "popupHint": "点击别处关闭",
-    "noLog": "还没有日志"
+    "menuExit": "退出"
   },
   "Share": {
     "Headline": "这段时间，我在 B 站花了 {0} 小时",

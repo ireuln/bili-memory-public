@@ -26,11 +26,11 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $Root) { $Root = Split-Path -Parent $PSCommandPath }
 # This script lives in tools\, so -File resolves Root to the tools dir.
-if (-not (Test-Path (Join-Path $Root 'collect.ps1'))) {
+if (-not (Test-Path (Join-Path $Root 'scripts\settings-server.ps1'))) {
     $parent = Split-Path -Parent $Root
-    if ($parent -and (Test-Path (Join-Path $parent 'collect.ps1'))) { $Root = $parent }
+    if ($parent -and (Test-Path (Join-Path $parent 'scripts\settings-server.ps1'))) { $Root = $parent }
 }
-if (-not (Test-Path (Join-Path $Root 'collect.ps1'))) {
+if (-not (Test-Path (Join-Path $Root 'scripts\settings-server.ps1'))) {
     Write-Host "not a B-Impression repo root: $Root" -ForegroundColor Red
     exit 2
 }
@@ -78,7 +78,7 @@ if ($enc) {
 if ($SkipAnalyzer) {
     Add-Result 'PSScriptAnalyzer' 'SKIP' 'requested'
 } else {
-    $settingsPath = Join-Path $Root '.psscriptanalyzer.psd1'
+    $settingsPath = Join-Path $Root 'build\.psscriptanalyzer.psd1'
     $pssaOut = $null
     $haveModule = Get-Module -ListAvailable PSScriptAnalyzer | Select-Object -First 1
     if ($haveModule) {
@@ -130,11 +130,8 @@ $f = Invoke-ScriptAnalyzer -Path "__ROOT__" -Recurse -Settings "__SETTINGS__" -E
 }
 
 # --- [3/5] selftest ----------------------------------------------------------
-if (-not (Test-Path (Join-Path $Root 'config.json'))) {
-    Add-Result 'selftest' 'SKIP' 'no config.json yet (run setup.ps1 first)'
-} else {
 $st = Invoke-Step 'selftest' {
-    $out = & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'selftest.ps1') -SkipData 2>&1
+    $out = & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\ops\selftest.ps1') -SkipData 2>&1
     [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($out -join "`n") }
 }
 if ($st) {
@@ -146,12 +143,18 @@ if ($st) {
     }
 }
 
-}
-
 # --- [4/5] behaviour tests ---------------------------------------------------
 $tests = Invoke-Step 'tests' {
-    $out = & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'tests\run.ps1') 2>&1
-    [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($out -join "`n") }
+    # Some negative-path tests make the child print an expected error line.
+    # Under the harness's Stop preference, merging that stderr would abort the
+    # parent even though the child exits 0 with every Pester test passed.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'tests\run.ps1') 2>&1
+        $code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $prevEap }
+    [pscustomobject]@{ Code = $code; Out = ($out -join "`n") }
 }
 if ($tests) {
     if ($tests.Code -eq 0) {
@@ -166,7 +169,7 @@ if ($tests) {
 # --- [5/5] gui smoke (optional) ---------------------------------------------
 if ($WithGui) {
     $gs = Invoke-Step 'gui-smoke' {
-        $out = & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'gui-smoke.ps1') -MutexSuffix regress 2>&1
+        $out = & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\ui\gui-smoke.ps1') -MutexSuffix regress 2>&1
         [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($out -join "`n") }
     }
     if ($gs) {

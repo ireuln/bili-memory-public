@@ -3,24 +3,18 @@
   "BrowserExe": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "ColdBackup": "D:\\bili-backup",
   "CoverWidth": 320,
-  "HdCoverWidth": 0,
   "BackupEncrypt": false,
-  "BackupCoverMode": "metadata",
-  "DesktopShortcut": false,
-  "NotifyInvalid": true,
   "UiLanguage": "zh-CN",
   "LogLevel": "normal",
-  "Sound": "soft",
-  "HeatEnabled": true,
-  "HeatMaxRows": 5000,
-  "EnrichMax": 300,
-  "EnrichDelayMs": 600,
-  "FollowTimeMax": 0,
+  "AllowLogin": false,
+  "DistributionMode": true,
+  "NetWaitSec": 180,
   "SevenZip": "C:\\Program Files\\7-Zip\\7z.exe",
   "BackupSubdir": "bili-backup",
   "PasswordHintFile": "解密密码提示.txt",
   "PasswordHintText": "解压密码请见密码管理器",
   "ShortcutName": "B印象-最新备份.lnk",
+  "DesktopShortcut": true,
   "TrayShortcutName": "B印象托盘.lnk",
   "Automation": {
     "Startup": "none",
@@ -28,16 +22,22 @@
     "Favorites": "scheduled",
     "Follows": "scheduled",
     "Backup": "scheduled",
-    "BackupCold": "manual"
+    "BackupCold": "manual",
+    "WatchUps": "scheduled"
+  },
+  "Schedule": {
+    "History": "04:00",
+    "Dynamic": "04:10",
+    "FavQuick": "04:20",
+    "Favorites": "05:00",
+    "Follows": "05:40",
+    "Backup": "06:00",
+    "BackupCold": "06:20",
+    "WatchUps": "04:30"
   },
   "WorkspaceFiles": ["AGENTS.md"],
-  "LowPriorityFolders": [],
+  "LowPriorityFolders": ["友情收藏"],
   "FolderPriority": [],
-  "FolderWeight": [
-    { "match": "*", "weight": 1 },
-    { "match": "example-skip", "weight": 0 },
-    { "match": "example-core", "weight": 3 }
-  ],
   "BackupTargets": [
     { "Path": "D:\\bili-backup", "Kind": "primary" }
   ],
@@ -51,9 +51,8 @@
     "Dms": "私信",
     "Share": "分享",
     "Download": "下载",
-    "Heat": "热度",
-    "Detail": "详情",
-    "Content": "content"
+    "Content": "content",
+    "WatchUp": "UP动态"
   },
   "Drafts": {
     "dir": "草稿",
@@ -61,6 +60,9 @@
     "shareLabel": "[分享] ",
     "contextTurns": 20
   },
+  "WatchUps": [
+    { "mid": "123456", "name": "示例 UP", "prefixes": ["【AI全民制作人】"], "enabled": true, "note": "" }
+  ],
   "Share": {
     "Headline": "这段时间，我在 B 站花了 {0} 小时",
     "Lead": "{0} 条观看记录，{1} 天有打开，平均看完 {2}%。",
@@ -83,7 +85,6 @@
     "dmsSessionsFile": "会话.jsonl"
   },
   "Tray": {
-    "menuLogin": "扫码登录",
     "okPrefix": "B印象",
     "running": "正在采集…",
     "failed": "上次失败",

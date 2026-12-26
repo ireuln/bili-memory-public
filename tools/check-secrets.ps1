@@ -75,8 +75,10 @@ $hits = 0
 function Scan-Tree {
     param([string[]]$ExtraArgs)
     foreach ($pat in $patterns) {
-        $args = @('grep', '-n', '-I', '-E', '--', $pat) + $ExtraArgs
-        $res = & $git @args 2>$null
+        # Not $args: that is an automatic variable, and a silent break here would
+        # produce a false "CLEAN" -- the worst outcome for this tool.
+        $gitArgs = @('grep', '-n', '-I', '-E', '--', $pat) + $ExtraArgs
+        $res = & $git @gitArgs 2>$null
         if ($res) {
             foreach ($line in $res) {
                 $script:hits++
